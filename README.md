@@ -1,1 +1,73 @@
-# Chess
+# NinjaWorld 3D
+
+An anime-style 3D open-world ninja adventure for desktop and Android browsers, built with Three.js and plain JavaScript. No build step.
+
+## Play it on your computer
+
+Browsers block JavaScript modules opened straight from a file, so use a small local server:
+
+```bash
+git clone https://github.com/sahurambabu605-cmyk/NinjaWorld3D.git
+cd NinjaWorld3D
+python3 -m http.server 8000     # or: npx serve
+```
+
+Open <http://localhost:8000>. An internet connection is needed: Three.js 0.160.0 loads from jsDelivr (unpkg as fallback).
+
+To try it on a phone on the same Wi-Fi, open `http://<your-computer's-IP>:8000`.
+
+## Publish with GitHub Pages
+
+1. Open the repository on GitHub and go to **Settings → Pages**.
+2. Under **Build and deployment**, set **Source** to **Deploy from a branch**.
+3. Choose branch **main**, folder **/ (root)**, then **Save**.
+4. Wait a minute or two, then open <https://sahurambabu605-cmyk.github.io/NinjaWorld3D/>.
+
+Every push to `main` republishes the site. On Android, open the link in Chrome; use the ⋮ menu → **Add to Home screen**, and play in landscape.
+
+## Controls
+
+| Action | Touch | Keyboard |
+|---|---|---|
+| Move | Left joystick | WASD / arrows |
+| Look | Drag the screen | Drag with mouse, Q / R |
+| Attack (3-hit combo) | Attack | J |
+| Jump / double jump | Jump | Space |
+| Dodge / sprint | Tap / hold Dash | L / Shift |
+| Block (time it for a perfect block) | Block | K |
+| Use / switch ability | Special / 🔁, or tap the ability bar | I / U, 1–5 |
+| Potion | 🧪 | H |
+| Talk | Talk button | E |
+| Inventory, map, pause | 🎒, minimap, ⏸ | B, M, Esc |
+
+## What's in the game
+
+- A walled village, forests, mountains, a river with two bridges, two hidden caves and four enemy strongholds
+- Six main quests ending in a boss fight, plus three side quests
+- Five abilities (shuriken, fireball, cyclone, shadow clone, lightning); the last two are unlocked by quests
+- Grunts, kunai throwers, brutes and a boss, with telegraphed attacks and guarding
+- Levels, coins, a shop, inventory, pickups and treasure chests
+- Day and night, rain, storms, snow and fog
+- Synthesised music and sound effects
+- Autosave to `localStorage` (per browser and device)
+
+The characters and scenery are procedural models built in code and animated with jointed rigs, so there are no asset files to download.
+
+## Project layout
+
+```
+index.html, css/       page and styles
+js/boot.js, main.js    loading and game loop
+js/core/               input, audio, saving, maths
+js/world/              terrain, scenery, physics, sky and weather
+js/entities/           models, player, enemies, NPCs, effects, camera
+js/game/               quest data and progression
+js/ui/                 HUD, minimap, menus
+tests/                 automated playthrough
+```
+
+## Tests
+
+With Node, Playwright and Chrome installed: `node tests/run.mjs [screenshot-folder]`.
+
+The tests replace Three.js with a small stand-in (`tests/three-stub.js`) so they run offline. They check gameplay, saving, touch input and layout, but **not** rendering with the real Three.js library or frame rate on a real phone.

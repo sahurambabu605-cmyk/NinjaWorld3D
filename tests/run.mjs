@@ -1,0 +1,288 @@
+// End-to-end test: serves the game, swaps the Three.js CDN for the stand-in,
+// and plays it in headless Chrome. Run with: node tests/run.mjs [screenshot-dir]
+import http from 'node:http';
+import { readFile, mkdir } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import { execSync } from 'node:child_process';
+import path from 'node:path';
+
+const require = createRequire(import.meta.url);
+let playwright;
+try { playwright = require('playwright'); }
+catch { playwright = require(execSync('npm root -g').toString().trim() + '/playwright'); }
+
+const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+const shots = process.argv[2];
+if (shots) await mkdir(shots, { recursive: true });
+const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' };
+const server = http.createServer(async (req, res) => {
+  let p = decodeURIComponent(req.url.split('?')[0]);
+  if (p === '/') p = '/index.html';
+  try {
+    const body = await readFile(path.join(root, path.normalize(p)));
+    res.writeHead(200, { 'content-type': types[path.extname(p)] || 'application/octet-stream' });
+    res.end(body);
+  } catch { res.writeHead(404); res.end(); }
+}).listen(0);
+const url = `http://localhost:${server.address().port}/`;
+
+const browser = await playwright.chromium.launch({
+  channel: 'chrome', args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'],
+});
+const stub = await readFile(path.join(root, 'tests/three-stub.js'), 'utf8');
+const errors = [];
+let failed = 0;
+const check = (name, ok, detail = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? '  ' + detail : ''}`); if (!ok) failed++; };
+
+async function open(options) {
+  const context = await browser.newContext(options);
+  await context.route(/cdn\.jsdelivr|unpkg\.com/, (r) => r.fulfill({ contentType: 'text/javascript', headers: { 'access-control-allow-origin': '*' }, body: stub }));
+  const page = await context.newPage();
+  page.on('pageerror', (e) => errors.push(e.stack || e.message));
+  page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') { if (!/GPU stall|GL Driver/.test(m.text())) errors.push(m.text()); } });
+  page.on('dialog', (d) => d.accept());
+  await page.goto(url);
+  await page.waitForFunction(() => window.game, null, { timeout: 60000 });
+  return { context, page };
+}
+const shot = (page, name) => shots && page.screenshot({ path: `${shots}/${name}.png` });
+
+const { page, context } = await open({ viewport: { width: 1280, height: 720 } });
+await shot(page, '1-title');
+await page.click('#btnNew');
+await page.waitForTimeout(500);
+await page.click('#panelBody button');
+await page.waitForTimeout(1500);
+await shot(page, '2-village');
+
+// Helpers that drive the simulation directly, independent of frame rate.
+await page.evaluate(() => {
+  const g = window.game;
+  window.sim = (seconds) => { for (let i = 0; i < seconds * 60; i++) { g.step(1 / 60); if (i % 20 === 0) g.cam.camera.updateMatrixWorld(); } };
+  window.put = (x, z) => { g.player.spawn(x, z); g.player.invuln = 0; g.cam.ready = false; };
+  g.running = false; // the test owns the clock
+});
+const ev = (fn, arg) => page.evaluate(fn, arg);
+
+let r = await ev(() => { const g = window.game; put(0, -12); const z = g.player.pos.z; g.input.keys.add('KeyW'); sim(1); const run = g.player.pos.z - z; g.input.held.add('sprint'); const z2 = g.player.pos.z; sim(0.5); g.input.reset(); return { run, sprint: (g.player.pos.z - z2) * 2 }; });
+check('running and sprinting move the player', r.run > 4 && r.sprint > r.run + 1, JSON.stringify(r));
+
+r = await ev(() => { const g = window.game; put(0, -12); const y = g.player.pos.y; g.input.press('jump'); sim(0.3); const h1 = g.player.pos.y - y; g.input.press('jump'); let top = 0; for (let i = 0; i < 90; i++) { sim(1 / 60); top = Math.max(top, g.player.pos.y - y); } return { h1, top, landed: g.player.grounded, end: g.player.pos.y - y }; });
+check('jump, double jump and gravity', r.h1 > 1 && r.top > r.h1 && r.landed && Math.abs(r.end) < 0.1, JSON.stringify(r));
+
+r = await ev(() => { const g = window.game; put(0, 5); g.cam.yaw = 0; g.input.keys.add('KeyW'); sim(1.5); g.input.reset(); return g.player.pos.z; });
+check('collision stops the player at the well', r > 9 && r < 10.5, 'z=' + r.toFixed(2));
+
+r = await ev(() => { const g = window.game; g.player.spawn(82, -6, 2.2); return { y: g.player.pos.y }; });
+check('bridge deck is walkable', Math.abs(r.y - 2.2) < 0.6 || r.y >= 2.2, JSON.stringify(r));
+
+r = await ev(async () => {
+  const g = window.game, { riverX } = await import('./js/world/layout.js');
+  put(riverX(-6) - 30, -6); g.cam.yaw = Math.PI / 2; let low = 99;
+  g.input.keys.add('KeyW');
+  for (let i = 0; i < 600; i++) { g.step(1 / 60); low = Math.min(low, g.player.pos.y); }
+  g.input.reset(); g.cam.yaw = 0;
+  return { x: g.player.pos.x, low, start: riverX(-6) - 30 };
+});
+check('player can cross the river on the bridge', r.x - r.start > 45 && r.low > 1, JSON.stringify(r));
+
+r = await ev(() => { const g = window.game; const e = g.npcs.list.find((n) => n.def.id === 'elder'); put(e.pos.x, e.pos.z - 2); sim(0.2); g.hud.update(); return !document.getElementById('btnTalk').classList.contains('hidden'); });
+check('talk prompt appears next to an NPC', r);
+await ev(() => window.game.talk());
+await shot(page, '3-dialogue');
+await page.click('#panelBody button:has-text("Accept")');
+check('first quest accepted', await ev(() => window.game.progress.quests.m1?.state === 'active'));
+
+r = await ev(() => {
+  const g = window.game;
+  for (const d of g.enemies.list.filter((e) => e.type === 'dummy').slice(0, 3)) {
+    put(d.pos.x, d.pos.z - 1.6);
+    for (let i = 0; i < 20 && d.alive; i++) { g.input.press('attack'); sim(0.45); }
+  }
+  return g.progress.quests.m1;
+});
+check('melee combat completes the training quest', r.state === 'ready', JSON.stringify(r));
+r = await ev(() => { const g = window.game, c = g.progress.coins; g.progress.turnIn('m1'); g.progress.accept('m2'); return g.progress.coins - c; });
+check('quest reward is paid', r === 30, '+' + r);
+
+r = await ev(() => {
+  const g = window.game, foe = g.enemies.list.find((e) => e.group === 'forest' && e.type === 'grunt');
+  put(foe.pos.x, foe.pos.z - 9); foe.yaw = Math.PI; const hp = g.player.hp;
+  let states = new Set();
+  for (let i = 0; i < 480; i++) { g.step(1 / 60); states.add(foe.state); }
+  return { lost: hp - g.player.hp, states: [...states] };
+});
+check('enemy AI notices, chases and attacks', r.lost > 0 && r.states.includes('attack'), JSON.stringify(r));
+await ev(() => { const g = window.game; g.running = true; g.player.hp = g.progress.maxHp; });
+await page.waitForTimeout(600);
+await shot(page, '4-combat');
+await ev(() => (window.game.running = false));
+
+r = await ev(() => {
+  const g = window.game, pl = g.player; put(0, -12);
+  const from = { x: 0, z: -10 }; pl.yaw = 0;
+  g.input.held.add('block'); sim(0.6); const a = pl.damage(20, from); const blocked = g.progress.maxHp; 
+  g.input.reset(); sim(0.5); pl.hp = blocked; g.input.press('dodge'); sim(0.1); const b = pl.damage(20, from);
+  return { a, b };
+});
+check('block and dodge protect the player', r.a === 'blocked' && r.b === 'missed', JSON.stringify(r));
+
+r = await ev(() => {
+  const g = window.game, out = {};
+  g.progress.unlocked = ['shuriken', 'fireball', 'whirlwind', 'clone', 'lightning'];
+  const foe = g.enemies.list.find((e) => e.group === 'forest' && e.type === 'brute');
+  const home = foe.home; foe.home = { x: -70, z: -6 };
+  for (const id of g.progress.unlocked) {
+    foe.reset(); foe.pos.set(-70, g.physics.ground(-70, -6, 50), -6); put(-70 - (id === 'whirlwind' ? 3 : 7), -6); g.player.chakra = 100; g.player.cooldowns = {}; g.player.invuln = 99;
+    const hp = foe.hp; const used = g.player.useAbility(id); sim(id === 'clone' ? 5 : 0.7);
+    out[id] = used && foe.hp < hp;
+  }
+  foe.home = home; foe.reset();
+  return out;
+});
+check('all five abilities damage enemies', Object.values(r).every(Boolean), JSON.stringify(r));
+
+r = await ev(() => {
+  const g = window.game;
+  for (const e of g.enemies.list.filter((e) => e.group === 'forest')) if (e.alive) e.damage(9999, null, 0, true);
+  sim(1);
+  return g.progress.quests.m2.state;
+});
+check('camp kills complete quest 2', r === 'ready', r);
+
+r = await ev(async () => {
+  const g = window.game, p = g.progress, { CAVES } = await import('./js/world/layout.js');
+  p.turnIn('m2'); p.accept('m3');
+  for (const e of g.enemies.list.filter((e) => e.group === 'river')) e.damage(9999, null, 0, true);
+  p.turnIn('m3'); p.accept('m4');
+  for (const c of CAVES) { // walk in through the mouth
+    put(c.x + Math.sin(c.mouth) * (c.r + 7), c.z + Math.cos(c.mouth) * (c.r + 7));
+    for (let i = 0; i < 300; i++) {
+      g.cam.yaw = Math.atan2(c.x - g.player.pos.x, c.z - g.player.pos.z);
+      if (Math.hypot(c.x - g.player.pos.x, c.z - g.player.pos.z) > 0.7) g.input.keys.add('KeyW'); else g.input.keys.delete('KeyW');
+      g.player.invuln = 9; g.step(1 / 60);
+    }
+    g.input.reset();
+  }
+  return { visited: p.visited, m4: p.quests.m4.state, scroll: p.items.scroll };
+});
+check('both caves can be entered; scroll collected', r.visited.length === 2 && r.m4 === 'ready', JSON.stringify(r));
+await ev(() => { const g = window.game; g.cam.pitch = 0.3; sim(0.5); g.running = true; });
+await page.waitForTimeout(600);
+await shot(page, '5-cave');
+
+r = await ev(() => {
+  const g = window.game, p = g.progress; g.running = false;
+  p.turnIn('m4'); p.accept('m5');
+  for (const e of g.enemies.list.filter((e) => e.group === 'mountain')) e.damage(9999, null, 0, true);
+  p.turnIn('m5'); p.accept('m6');
+  const boss = g.enemies.boss; put(boss.pos.x, boss.pos.z - 7); g.player.invuln = 999; sim(2);
+  return { m6: p.quests.m6.state, bossState: boss.state, unlocked: p.unlocked.length };
+});
+check('main quest chain reaches the boss, which engages', r.m6 === 'active' && r.bossState !== 'idle', JSON.stringify(r));
+await ev(() => (window.game.running = true));
+await page.waitForTimeout(600);
+await shot(page, '6-boss');
+
+r = await ev(() => {
+  const g = window.game; g.running = false;
+  g.enemies.boss.damage(99999, null, 0, true);
+  const elder = g.npcs.list.find((n) => n.def.id === 'elder');
+  g.menus.talk(elder);
+  [...document.querySelectorAll('#panelBody button')].find((b) => b.textContent === 'Claim reward').click();
+  const open = g.menus.kind; g.menus.close();
+  return { done: g.progress.quests.m6.state, open, bossDead: g.progress.bossDead };
+});
+check('defeating the boss wins the game', r.done === 'done' && r.open === 'message' && r.bossDead, JSON.stringify(r));
+
+r = await ev(() => {
+  const g = window.game, p = g.progress; p.coins = 500; const n = p.items.potion;
+  const bought = p.buy('potion') && p.buy('blade'); g.player.hp = 10; g.player.useItem('potion');
+  p.accept('herbs'); p.addItem('herb', 5);
+  return { bought, potion: p.items.potion - n, hp: g.player.hp, herbs: p.quests.herbs.state, turn: p.turnIn('herbs'), left: p.items.herb };
+});
+check('shop, inventory and side quest', r.bought && r.potion >= 0 && r.hp === 70 && r.herbs === 'ready' && r.turn && r.left === 0, JSON.stringify(r));
+
+r = await ev(() => {
+  const g = window.game; put(0, -12); g.input.press('attack'); g.player.invuln = 0; g.player.damage(99999, null); sim(0.5);
+  return { dead: !g.player.alive };
+});
+await page.waitForTimeout(1500);
+await page.click('#panelBody button');
+r = await ev(() => { window.sim(0.1); return { alive: window.game.player.alive, hp: window.game.player.hp }; });
+check('defeat and respawn', r.alive && r.hp > 0, JSON.stringify(r));
+
+const before = await ev(() => { const g = window.game; put(20, -30); sim(0.2); g.save(); const p = g.progress; return { coins: p.coins, level: p.level, x: g.player.pos.x }; });
+await page.reload();
+await page.waitForFunction(() => window.game);
+await page.click('#btnContinue');
+r = await ev(() => { const g = window.game; return { coins: g.progress.coins, level: g.progress.level, x: g.player.pos.x, m6: g.progress.quests.m6.state, boss: g.enemies.boss.alive }; });
+check('save and load restores progress', r.coins === before.coins && r.level === before.level && Math.abs(r.x - before.x) < 1 && r.m6 === 'done' && !r.boss, JSON.stringify(r));
+
+r = await ev(() => { const g = window.game; const out = []; for (const w of ['rain', 'snow', 'storm', 'fog', 'clear']) { g.sky.setWeather(w); g.step(1 / 60); out.push(g.sky.weather); } g.sky.hour = 23; g.step(1 / 60); return { out, night: g.sky.night }; });
+check('weather and night', r.out.length === 5 && r.night > 0.9, JSON.stringify(r));
+await ev(() => window.game.sky.setWeather('rain'));
+await page.waitForTimeout(800);
+await shot(page, '7-night-rain');
+for (const id of ['#btnBag', '#btnLog', '#btnPause', '#mapWrap']) {
+  await page.click(id);
+  if (id === '#mapWrap') await shot(page, '8-map');
+  await page.click('#panelClose');
+}
+check('menus open and close', await ev(() => !window.game.menus.open));
+r = await ev(() => { const g = window.game; g.sky.hour = 11; g.sky.setWeather('clear'); g.player.spawn(-125, -10); g.cam.ready = false; g.cam.yaw = 0; return true; });
+await page.waitForTimeout(800);
+await shot(page, '9-forest');
+r = await ev(() => {
+  const g = window.game; g.running = false; g.player.spawn(20, -29.85, 3); g.cam.ready = false; g.cam.yaw = 0; g.cam.lift = 0;
+  for (let i = 0; i < 60; i++) g.cam.update(1 / 60, g.player, g.input);
+  const c = g.cam.camera.position, p = g.player.pos;
+  return { inside: g.physics.blocked(c.x, c.y, c.z), feet: p.y, away: Math.hypot(c.x - p.x, c.y - p.y - 1.7, c.z - p.z) };
+});
+check('camera stays outside walls, player not on a roof', !r.inside && r.away > 3 && r.feet < 4, JSON.stringify(r));
+r = await ev(() => { const g = window.game; g.menus.close(); document.getElementById('btnNew').click(); return { level: g.progress.level, quests: Object.keys(g.progress.quests).length, dummies: g.enemies.list.filter((e) => e.type === 'dummy' && e.alive).length }; });
+check('new game resets everything', r.level === 1 && r.quests === 0 && r.dummies === 4, JSON.stringify(r));
+await context.close();
+
+// ---- Android-sized touch screen ----
+for (const [name, viewport] of [['phone-landscape', { width: 800, height: 360 }], ['phone-portrait', { width: 390, height: 844 }]]) {
+  const m = await open({ viewport, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+  await m.page.tap('#btnNew');
+  await m.page.tap('#panelBody button');
+  await m.page.waitForTimeout(800);
+  const cdp = await m.context.newCDPSession(m.page);
+  const centre = (sel) => m.page.$eval(sel, (e) => { const b = e.getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; });
+  const joy = await centre('#joy'), jump = await centre('[data-act=jump]');
+  const start = await m.page.evaluate(() => window.game.player.pos.z);
+  // Two fingers at once: hold the stick forward while tapping jump.
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: joy.x, y: joy.y, id: 1 }] });
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: joy.x, y: joy.y - 50, id: 1 }] });
+  await m.page.waitForTimeout(500);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: joy.x, y: joy.y - 50, id: 1 }, { ...jump, id: 2 }] });
+  const air = await m.page.waitForFunction(() => !window.game.player.grounded, null, { timeout: 5000 }).then(() => true, () => false);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  const moved = (await m.page.evaluate(() => window.game.player.pos.z)) - start;
+  check(`${name}: joystick and jump work together`, moved > 1 && air, `moved ${moved.toFixed(1)}`);
+  const overlaps = await m.page.evaluate(() => {
+    const els = [...document.querySelectorAll('#pad button, #abilities button, #menuBtns button, #mapWrap, #joy, #stats, #tracker')];
+    const out = [];
+    for (let i = 0; i < els.length; i++) for (let j = i + 1; j < els.length; j++) {
+      if (els[i].contains(els[j])) continue;
+      const a = els[i].getBoundingClientRect(), b = els[j].getBoundingClientRect();
+      const x = Math.min(a.right, b.right) - Math.max(a.left, b.left), y = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+      const round = els[i].closest('#pad') && els[j].closest('#pad');
+      if (!round && x > 2 && y > 2) out.push(`${els[i].id || els[i].dataset.act || els[i].className} / ${els[j].id || els[j].dataset.act || els[j].className}`);
+    }
+    for (const e of els) { const a = e.getBoundingClientRect(); if (a.left < -1 || a.top < -1 || a.right > innerWidth + 1 || a.bottom > innerHeight + 1) out.push('offscreen ' + (e.id || e.dataset.act)); }
+    return out;
+  });
+  check(`${name}: controls fit without overlapping`, overlaps.length === 0, overlaps.join('; '));
+  await shot(m.page, name);
+  await m.context.close();
+}
+
+check('no console errors or warnings', errors.length === 0, errors.slice(0, 5).join('\n'));
+await browser.close();
+server.close();
+console.log(failed ? `\n${failed} check(s) failed` : '\nAll checks passed');
+process.exit(failed ? 1 : 0);

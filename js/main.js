@@ -1,0 +1,268 @@
+import { Input } from './core/input.js';
+import { Sound } from './core/audio.js';
+import { readSave, writeSave, clearSave } from './core/save.js';
+import { clamp, dist2d } from './core/utils.js';
+import { CAVES } from './world/layout.js';
+import { buildTerrain } from './world/terrain.js';
+import { buildScenery } from './world/scenery.js';
+import { Physics } from './world/physics.js';
+import { Sky } from './world/sky.js';
+import { createModels } from './entities/models.js';
+import { Player } from './entities/player.js';
+import { Enemies } from './entities/enemies.js';
+import { Npcs } from './entities/npcs.js';
+import { Effects } from './entities/effects.js';
+import { FollowCamera } from './entities/camera.js';
+import { Progress } from './game/progress.js';
+import { Hud } from './ui/hud.js';
+import { Minimap } from './ui/minimap.js';
+import { Menus } from './ui/menus.js';
+
+const $ = (id) => document.getElementById(id);
+
+export class Game {
+  constructor(THREE) {
+    this.THREE = THREE;
+    this.running = false;
+    this.settings = { music: true, sfx: true, quality: 'auto' };
+    this.sound = new Sound();
+
+    this.renderer = new THREE.WebGLRenderer({ antialias: devicePixelRatio < 2, powerPreference: 'high-performance' });
+    $('view').appendChild(this.renderer.domElement);
+    this.renderer.domElement.addEventListener('webglcontextlost', (e) => { e.preventDefault(); this.save(); location.reload(); });
+
+    // Cel shading: a three-step gradient gives the flat anime look.
+    const ramp = new THREE.DataTexture(new Uint8Array([105, 185, 255]), 3, 1, THREE.RedFormat);
+    ramp.minFilter = ramp.magFilter = THREE.NearestFilter;
+    ramp.needsUpdate = true;
+    const mats = new Map();
+    this.toon = (color, extra) => {
+      const key = color + JSON.stringify(extra || {});
+      if (!mats.has(key)) mats.set(key, new THREE.MeshToonMaterial({ color, gradientMap: ramp, ...extra }));
+      return mats.get(key);
+    };
+
+    // The static world is built once and reused across new games.
+    this.physics = new Physics();
+    this.world = new THREE.Group();
+    this.world.add(buildTerrain(THREE, this.toon));
+    this.scenery = buildScenery(THREE, this.toon, this.physics);
+    this.world.add(this.scenery.root);
+    this.models = createModels(THREE, this.toon);
+    this.input = new Input(this.renderer.domElement);
+    this.menus = new Menus(this);
+    this.cam = new FollowCamera(THREE, this.physics);
+
+    this.bindUi();
+    this.newSession(readSave());
+    this.minimap = new Minimap(this);
+    this.resize();
+    addEventListener('resize', () => this.resize());
+
+    this.last = performance.now();
+    this.time = 0;
+    this.frameAvg = 16;
+    this.mapTimer = 0;
+    this.autosave = 0;
+    requestAnimationFrame((t) => this.frame(t));
+  }
+
+  /** Creates all the per-playthrough state. */
+  newSession(data) {
+    const THREE = this.THREE;
+    this.scene = new THREE.Scene();
+    this.scene.add(this.world);
+    this.progress = new Progress({
+      toast: (t) => this.toast(t),
+      sound: (n) => this.sound.play(n),
+      levelUp: () => { if (this.player) { this.player.hp = this.progress.maxHp; this.player.chakra = this.progress.maxChakra; } },
+      changed: (id) => this.onQuestChanged(id),
+      victory: () => this.menus.message('Victory!', ['Kurogane is defeated and Leafstone Village is free.', 'You are its greatest ninja. Keep exploring as long as you like.'], 'Keep playing'),
+    });
+    if (data) this.progress.restore(data.progress);
+    this.sky = new Sky(THREE, this.scene);
+    this.player = new Player(this);
+    this.hud = new Hud(this);
+    this.enemies = new Enemies(this);
+    this.npcs = new Npcs(this);
+    this.effects = new Effects(this);
+    this.cam.ready = false;
+    this.cam.yaw = 0;
+    if (data) {
+      const p = data.player;
+      if (Number.isFinite(p.x) && Number.isFinite(p.z)) this.player.spawn(p.x, p.z, p.y);
+      this.player.hp = clamp(p.hp || 1, 1, this.progress.maxHp);
+      this.player.chakra = clamp(p.chakra || 0, 0, this.progress.maxChakra);
+      this.player.selected = p.selected || 1;
+      if (Number.isFinite(data.hour)) this.sky.hour = data.hour;
+      Object.assign(this.settings, data.settings);
+    }
+    $('btnContinue').classList.toggle('hidden', !data);
+    this.applySettings();
+  }
+
+  bindUi() {
+    $('btnContinue').onclick = () => this.start();
+    $('btnNew').onclick = () => {
+      if (readSave() && !confirm('Start a new game? Your saved progress will be erased.')) return;
+      clearSave();
+      this.newSession(null);
+      this.start();
+      this.menus.message('Welcome, young ninja', [
+        'Elder Hoshi is waiting at the great hall, north of where you stand. Follow the yellow dot on the minimap.',
+        'Left stick moves. Drag the right side of the screen to look. Tap Attack repeatedly for combos.',
+        'Hold Block just before a strike lands for a perfect block. Tap Dash to dodge, hold it to sprint. Tap Jump twice to double jump.',
+      ], "Let's go");
+    };
+    $('btnPause').onclick = () => this.menus.pause();
+    $('btnBag').onclick = () => this.menus.bag();
+    $('btnLog').onclick = () => this.menus.log();
+    $('mapWrap').onclick = () => this.menus.map();
+    $('btnTalk').onclick = () => this.talk();
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) { if (this.running) { this.save(); this.menus.pause(); } this.sound.suspend(); }
+      else { this.last = performance.now(); if (this.running) this.sound.start(); }
+    });
+    addEventListener('pagehide', () => { if (this.running) this.save(); });
+  }
+
+  start() {
+    this.sound.start();
+    this.applySettings();
+    this.running = true;
+    this.input.reset();
+    $('title').classList.add('hidden');
+    $('hud').classList.remove('hidden');
+  }
+
+  applySettings() {
+    this.sound.musicOn = this.settings.music;
+    this.sound.sfxOn = this.settings.sfx;
+    this.scale = this.settings.quality === 'low' ? 0.75 : Math.min(devicePixelRatio || 1, this.settings.quality === 'high' ? 2 : 1.5);
+    this.models?.setOutlines(this.settings.quality !== 'low');
+    if (this.cam) this.resize();
+  }
+
+  resize() {
+    this.renderer.setPixelRatio(this.scale || 1);
+    this.renderer.setSize(innerWidth, innerHeight);
+    this.cam.resize(innerWidth, innerHeight);
+  }
+
+  toast(text) { this.hud?.toast(text); }
+
+  talk() {
+    const npc = this.npcs.nearest(this.player.pos);
+    if (npc && this.player.alive && !this.menus.open) this.menus.talk(npc);
+  }
+
+  onQuestChanged(id) {
+    const q = this.progress.quests[id];
+    if (q?.state === 'active') {
+      const target = { m2: 'forest', m3: 'river', m5: 'mountain', m1: 'dummy' }[id];
+      if (target) this.enemies.reviveGroup(target);
+    }
+    this.save();
+  }
+
+  save() {
+    if (!this.player) return false;
+    const pl = this.player, dead = !pl.alive;
+    return writeSave({
+      player: { x: dead ? 0 : pl.pos.x, z: dead ? -12 : pl.pos.z, y: dead ? null : pl.pos.y, hp: dead ? this.progress.maxHp : pl.hp, chakra: pl.chakra, selected: pl.selected },
+      progress: this.progress.serialize(),
+      hour: this.sky.hour,
+      settings: this.settings,
+    });
+  }
+
+  onDeath() {
+    this.effects.removeClone();
+    setTimeout(() => {
+      this.menus.message('You were defeated', ['The villagers carry you home. You drop a few coins on the way.'], 'Rise again');
+      $('panelClose').classList.add('hidden');
+      this.respawnPending = true;
+    }, 1200);
+  }
+
+  respawn() {
+    this.respawnPending = false;
+    $('panelClose').classList.remove('hidden');
+    this.progress.coins -= Math.floor(this.progress.coins * 0.1);
+    this.player.spawn();
+    this.player.hp = this.progress.maxHp;
+    this.player.chakra = this.progress.maxChakra;
+    this.cam.ready = false;
+    for (const e of this.enemies.list) if (e.alive) e.reset();
+    this.save();
+  }
+
+  /** One simulation step. Also used by the automated tests. */
+  step(dt) {
+    const input = this.input, pl = this.player;
+    this.time += dt;
+    if (input.take('pause')) { if (this.menus.open) this.menus.close(); else this.menus.pause(); }
+    if (input.take('bag')) this.menus.bag();
+    if (input.take('map')) this.menus.map();
+    if (this.menus.open) return;
+    if (this.respawnPending) this.respawn();
+    if (input.take('talk')) this.talk();
+
+    pl.update(dt, input, this.cam.yaw);
+    const engaged = this.enemies.update(dt, pl);
+    this.npcs.update(dt, pl);
+    this.effects.update(dt, this.time);
+    this.sky.update(dt, pl.pos);
+    this.scenery.update(this.time, this.sky.night);
+    this.cam.update(dt, pl, input);
+    this.sound.combat = engaged;
+    if (this.sky.thunder) { this.sky.thunder = false; this.sound.play('thunder'); }
+
+    for (const c of CAVES) {
+      if (dist2d(pl.pos.x, pl.pos.z, c.x, c.z) < c.r && this.progress.visit(c.id)) {
+        this.toast(`Discovered ${c.name}!`);
+        this.sound.play('quest');
+        this.progress.addXp(40);
+        this.save();
+      }
+    }
+    input.pressed.clear();
+    this.autosave += dt;
+    if (this.autosave > 15) { this.autosave = 0; if (pl.alive) this.save(); }
+  }
+
+  frame(now) {
+    requestAnimationFrame((t) => this.frame(t));
+    const raw = now - this.last;
+    this.last = now;
+    const dt = clamp(raw / 1000, 0, 0.05);
+    this.cam.camera.updateMatrixWorld();
+    if (this.running) {
+      this.step(dt);
+      this.cam.camera.updateMatrixWorld();
+      this.hud.update();
+      this.mapTimer -= dt;
+      if (this.mapTimer <= 0) { this.mapTimer = 0.12; this.minimap.draw(); }
+      this.sound.update(this.sky.weather === 'rain' || this.sky.weather === 'storm', this.sky.night > 0.5);
+      this.adapt(raw);
+    } else {
+      // Slow fly-around behind the title screen.
+      this.time += dt;
+      const a = this.time * 0.08;
+      this.cam.camera.position.set(Math.sin(a) * 85, 38, Math.cos(a) * 85);
+      this.cam.camera.lookAt(this.player.pos);
+      this.sky.update(dt, this.player.pos);
+    }
+    this.renderer.render(this.scene, this.cam.camera);
+  }
+
+  /** Lowers the render resolution when the phone cannot keep up. */
+  adapt(ms) {
+    if (this.settings.quality !== 'auto' || ms > 200) return;
+    this.frameAvg += (ms - this.frameAvg) * 0.02;
+    if (this.frameAvg <= 28) return;
+    this.frameAvg = 20;
+    if (this.scale > 0.7) { this.scale = Math.max(0.7, this.scale - 0.2); this.resize(); }
+    else this.models.setOutlines(false);
+  }
+}

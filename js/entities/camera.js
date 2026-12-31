@@ -1,0 +1,60 @@
+import { clamp, damp, angleDiff } from '../core/utils.js';
+import { terrainHeight } from '../world/terrain.js';
+
+export class FollowCamera {
+  constructor(THREE, physics) {
+    this.camera = new THREE.PerspectiveCamera(60, 1, 0.5, 600);
+    this.physics = physics;
+    this.yaw = 0;
+    this.pitch = 0.33;
+    this.dist = 8.5;
+    this.target = new THREE.Vector3();
+    this.idle = 0;
+    this.ready = false;
+  }
+
+  resize(w, h) {
+    this.camera.aspect = w / h;
+    this.camera.fov = w < h ? 72 : 60;
+    this.camera.updateProjectionMatrix();
+  }
+
+  clearDistance(t, dx, dy, dz) {
+    for (let d = 0.5; d <= 8.5; d += 0.5) {
+      const x = t.x + dx * d, y = t.y + dy * d, z = t.z + dz * d;
+      if (y < terrainHeight(x, z) + 0.6 || this.physics.blocked(x, y, z, 0.2)) return Math.max(0.8, d - 0.5);
+    }
+    return 8.5;
+  }
+
+  update(dt, player, input) {
+    const turn = (input.keys.has('KeyQ') ? 1 : 0) - (input.keys.has('KeyR') ? 1 : 0);
+    if (input.lookX || input.lookY || turn) this.idle = 0; else this.idle += dt;
+    this.yaw += -input.lookX * 0.006 + turn * 2.2 * dt;
+    this.pitch = clamp(this.pitch + input.lookY * 0.004, -0.1, 1.15);
+    input.lookX = input.lookY = 0;
+    // Drift back behind the player while running, unless they are steering the view.
+    const off = angleDiff(this.yaw, player.yaw);
+    if (this.idle > 1.5 && player.speed > 3 && Math.abs(off) < 2.4) this.yaw += off * Math.min(1, dt * 0.9);
+
+    const p = player.pos, t = this.target;
+    if (!this.ready) { t.set(p.x, p.y + 1.7, p.z); this.ready = true; }
+    t.set(damp(t.x, p.x, 16, dt), damp(t.y, p.y + 1.7, 10, dt), damp(t.z, p.z, 16, dt));
+
+    // If a wall or hill is in the way, pull in; if that gets too close, look from higher up.
+    const sx = -Math.sin(this.yaw), sz = -Math.cos(this.yaw);
+    let pitch, max;
+    for (pitch of [this.pitch, this.pitch + 0.35, this.pitch + 0.7, 1.54]) {
+      pitch = Math.min(pitch, 1.54);
+      max = this.clearDistance(t, sx * Math.cos(pitch), Math.sin(pitch), sz * Math.cos(pitch));
+      if (max >= 3.5) break;
+    }
+    this.lift = damp(this.lift || 0, pitch - this.pitch, 8, dt);
+    const tilt = this.pitch + this.lift, cp = Math.cos(tilt), sp = Math.sin(tilt);
+    const dx = sx * cp, dz = sz * cp;
+    this.dist = max < this.dist ? max : damp(this.dist, max, 3, dt);
+    const x = t.x + dx * this.dist, z = t.z + dz * this.dist;
+    this.camera.position.set(x, Math.max(t.y + sp * this.dist, terrainHeight(x, z) + 0.6), z);
+    this.camera.lookAt(t);
+  }
+}
