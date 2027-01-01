@@ -6,6 +6,8 @@
 <meta name="theme-color" content="#1b1430">
 <title>NinjaWorld 3D</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><text y='26' font-size='26'>🥷</text></svg>">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="mobile-web-app-capable" content="yes">
 <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
@@ -54,6 +56,14 @@
 </div>
 
 <div id="panel" class="screen hidden"><div class="card"><button id="panelClose">✕</button><div id="panelBody"></div></div></div>
+
+<div id="rotate" class="screen">
+  <div class="phone">📱</div>
+  <h2>Rotate your phone</h2>
+  <p>NinjaWorld 3D is played sideways. Turn your phone horizontally.</p>
+  <button id="btnRotate">Switch to landscape</button>
+  <p class="help">If it does not turn, switch on Auto-rotate in your phone's quick settings.</p>
+</div>
 
 <script type="module" src="js/boot.js"></script>
 </body>

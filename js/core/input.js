@@ -68,10 +68,10 @@ export class Input {
     const update = (e) => {
       const r = base.getBoundingClientRect();
       let dx = e.clientX - (r.left + r.width / 2), dy = e.clientY - (r.top + r.height / 2);
-      const d = Math.hypot(dx, dy), max = 46;
+      const d = Math.hypot(dx, dy), max = r.width * 0.38;
       if (d > max) { dx *= max / d; dy *= max / d; }
       knob.style.transform = `translate(${dx}px,${dy}px)`;
-      const dead = Math.min(d, max) < 8;
+      const dead = Math.min(d, max) < max * 0.17;
       this.stick.x = dead ? 0 : clamp(dx / max, -1, 1);
       this.stick.y = dead ? 0 : clamp(-dy / max, -1, 1);
     };

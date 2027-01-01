@@ -1,5 +1,6 @@
 import { Input } from './core/input.js';
 import { Sound } from './core/audio.js';
+import { enterLandscape, upright } from './core/orientation.js';
 import { readSave, writeSave, clearSave } from './core/save.js';
 import { clamp, dist2d } from './core/utils.js';
 import { CAVES } from './world/layout.js';
@@ -57,7 +58,11 @@ export class Game {
     this.newSession(readSave());
     this.minimap = new Minimap(this);
     this.resize();
-    addEventListener('resize', () => this.resize());
+    const refit = () => this.resize();
+    addEventListener('resize', refit);
+    addEventListener('orientationchange', () => setTimeout(refit, 250)); // some phones report the old size at first
+    document.addEventListener('fullscreenchange', refit);
+    window.visualViewport?.addEventListener('resize', refit);
 
     this.last = performance.now();
     this.time = 0;
@@ -102,9 +107,12 @@ export class Game {
   }
 
   bindUi() {
-    $('btnContinue').onclick = () => this.start();
+    $('btnContinue').onclick = () => { enterLandscape(); this.start(); };
+    $('btnRotate').onclick = () => enterLandscape();
+    upright.addEventListener('change', () => this.input.reset());
     $('btnNew').onclick = () => {
       if (readSave() && !confirm('Start a new game? Your saved progress will be erased.')) return;
+      enterLandscape(); // after confirm(), which would drop out of fullscreen
       clearSave();
       this.newSession(null);
       this.start();
@@ -145,8 +153,9 @@ export class Game {
 
   resize() {
     this.renderer.setPixelRatio(this.scale || 1);
-    this.renderer.setSize(innerWidth, innerHeight);
-    this.cam.resize(innerWidth, innerHeight);
+    const view = $('view'), w = view.clientWidth || innerWidth, h = view.clientHeight || innerHeight;
+    this.renderer.setSize(w, h, false); // CSS keeps the canvas at 100vw x 100dvh
+    this.cam.resize(w, h);
   }
 
   toast(text) { this.hud?.toast(text); }
@@ -237,7 +246,9 @@ export class Game {
     this.last = now;
     const dt = clamp(raw / 1000, 0, 0.05);
     this.cam.camera.updateMatrixWorld();
-    if (this.running) {
+    if (this.running && upright.matches) {
+      // Held upright: the rotate message is showing, so the game waits.
+    } else if (this.running) {
       this.step(dt);
       this.cam.camera.updateMatrixWorld();
       this.hud.update();

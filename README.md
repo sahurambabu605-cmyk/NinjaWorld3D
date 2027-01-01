@@ -23,7 +23,11 @@ To try it on a phone on the same Wi-Fi, open `http://<your-computer's-IP>:8000`.
 3. Choose branch **main**, folder **/ (root)**, then **Save**.
 4. Wait a minute or two, then open <https://sahurambabu605-cmyk.github.io/NinjaWorld3D/>.
 
-Every push to `main` republishes the site. On Android, open the link in Chrome; use the ⋮ menu → **Add to Home screen**, and play in landscape.
+Every push to `main` republishes the site. On Android, open the link in Chrome; use the ⋮ menu → **Add to Home screen** (or **Install app**) to get a fullscreen, landscape app.
+
+## Screen orientation
+
+The game is landscape only on phones and tablets. Tapping **New Game** or **Continue** goes fullscreen and locks landscape through the Screen Orientation API. Where a browser refuses (iPhone Safari, many in-app browsers), a message asks the player to turn the device, and the game pauses until they do.
 
 ## Controls
 

@@ -1,4 +1,5 @@
 // Dialogue, shop, inventory, quest log, map and pause panels. The game pauses while one is open.
+import { enterLandscape, isTouch } from '../core/orientation.js';
 import { QUESTS, ITEMS, SHOP, ABILITIES } from '../game/data.js';
 
 const $ = (id) => document.getElementById(id);
@@ -135,6 +136,7 @@ export class Menus {
       this.row('Stuck somewhere?', 'Return to village', () => { g.player.spawn(); this.close(); });
       this.row('Full screen', 'Toggle', () => {
         if (document.fullscreenElement) document.exitFullscreen();
+        else if (isTouch()) enterLandscape();
         else document.documentElement.requestFullscreen?.().catch(() => {});
       });
       this.button('Resume', () => this.close());

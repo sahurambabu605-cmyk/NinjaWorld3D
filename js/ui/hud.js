@@ -56,7 +56,7 @@ export class Hud {
   project(x, y, z) {
     this.v.set(x, y, z).project(this.game.cam.camera);
     if (this.v.z > 1 || Math.abs(this.v.x) > 1.1 || Math.abs(this.v.y) > 1.1) return null;
-    return [(this.v.x + 1) * 0.5 * innerWidth, (1 - this.v.y) * 0.5 * innerHeight];
+    return [(this.v.x + 1) * 0.5 * this.layer.clientWidth, (1 - this.v.y) * 0.5 * this.layer.clientHeight];
   }
 
   damageNumber(pos, n) {

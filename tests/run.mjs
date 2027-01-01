@@ -14,7 +14,7 @@ catch { playwright = require(execSync('npm root -g').toString().trim() + '/playw
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const shots = process.argv[2];
 if (shots) await mkdir(shots, { recursive: true });
-const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' };
+const types = { '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' };
 const server = http.createServer(async (req, res) => {
   let p = decodeURIComponent(req.url.split('?')[0]);
   if (p === '/') p = '/index.html';
@@ -244,40 +244,91 @@ r = await ev(() => { const g = window.game; g.menus.close(); document.getElement
 check('new game resets everything', r.level === 1 && r.quests === 0 && r.dummies === 4, JSON.stringify(r));
 await context.close();
 
-// ---- Android-sized touch screen ----
-for (const [name, viewport] of [['phone-landscape', { width: 800, height: 360 }], ['phone-portrait', { width: 390, height: 844 }]]) {
-  const m = await open({ viewport, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+// ---- Android phones and tablets, landscape ----
+const SIZES = [[568, 320], [640, 360], [740, 360], [800, 360], [932, 430], [960, 600], [1280, 800], [1366, 1024]];
+for (const [width, height] of SIZES) {
+  const name = `${width}x${height}`;
+  const m = await open({ viewport: { width, height }, deviceScaleFactor: width < 1000 ? 2 : 1, isMobile: true, hasTouch: true });
+  await m.page.evaluate(() => {
+    window.locks = [];
+    screen.orientation.lock = (o) => { window.locks.push(o); return Promise.resolve(); };
+  });
   await m.page.tap('#btnNew');
   await m.page.tap('#panelBody button');
-  await m.page.waitForTimeout(800);
+  await m.page.waitForTimeout(600);
+  const fit = await m.page.evaluate(() => {
+    const c = document.querySelector('#view canvas').getBoundingClientRect();
+    return { locks: window.locks, full: Math.round(c.width) === innerWidth && Math.round(c.height) === innerHeight && c.x === 0 && c.y === 0,
+      aspect: Math.abs(window.game.cam.camera.aspect - innerWidth / innerHeight) < 0.01 };
+  });
+  check(`${name}: asks for landscape, canvas fills the screen`, fit.locks.includes('landscape') && fit.full && fit.aspect, JSON.stringify(fit));
+
   const cdp = await m.context.newCDPSession(m.page);
   const centre = (sel) => m.page.$eval(sel, (e) => { const b = e.getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; });
   const joy = await centre('#joy'), jump = await centre('[data-act=jump]');
   const start = await m.page.evaluate(() => window.game.player.pos.z);
-  // Two fingers at once: hold the stick forward while tapping jump.
-  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: joy.x, y: joy.y, id: 1 }] });
-  await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: joy.x, y: joy.y - 50, id: 1 }] });
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ ...joy, id: 1 }] });
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: joy.x, y: joy.y - 60, id: 1 }] });
   await m.page.waitForTimeout(500);
-  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: joy.x, y: joy.y - 50, id: 1 }, { ...jump, id: 2 }] });
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: joy.x, y: joy.y - 60, id: 1 }, { ...jump, id: 2 }] });
   const air = await m.page.waitForFunction(() => !window.game.player.grounded, null, { timeout: 5000 }).then(() => true, () => false);
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
   const moved = (await m.page.evaluate(() => window.game.player.pos.z)) - start;
   check(`${name}: joystick and jump work together`, moved > 1 && air, `moved ${moved.toFixed(1)}`);
-  const overlaps = await m.page.evaluate(() => {
-    const els = [...document.querySelectorAll('#pad button, #abilities button, #menuBtns button, #mapWrap, #joy, #stats, #tracker')];
+
+  // Worst case on screen: two quests, boss bar, talk button.
+  const problems = await m.page.evaluate(() => {
+    const g = window.game, p = g.progress;
+    p.accept('m6'); p.accept('herbs'); g.hud.update(); g.running = false;
+    document.getElementById('toasts').textContent = '';
+    for (const id of ['bossBar', 'btnTalk']) document.getElementById(id).classList.remove('hidden');
+    document.getElementById('btnTalk').textContent = '💬 Talk to Merchant Kiko';
+    document.querySelector('#bossBar span').textContent = 'Shadow Lord Kurogane';
+    const label = (e) => e.id || e.dataset.act || e.className;
+    const els = [...document.querySelectorAll('#pad button, #abilities button, #menuBtns button, #mapWrap, #joy, #stats, #tracker, #bossBar, #btnTalk')];
     const out = [];
-    for (let i = 0; i < els.length; i++) for (let j = i + 1; j < els.length; j++) {
-      if (els[i].contains(els[j])) continue;
-      const a = els[i].getBoundingClientRect(), b = els[j].getBoundingClientRect();
-      const x = Math.min(a.right, b.right) - Math.max(a.left, b.left), y = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
-      const round = els[i].closest('#pad') && els[j].closest('#pad');
-      if (!round && x > 2 && y > 2) out.push(`${els[i].id || els[i].dataset.act || els[i].className} / ${els[j].id || els[j].dataset.act || els[j].className}`);
+    for (let i = 0; i < els.length; i++) {
+      const a = els[i].getBoundingClientRect();
+      if (a.left < 0 || a.top < 0 || a.right > innerWidth || a.bottom > innerHeight) out.push('offscreen ' + label(els[i]));
+      for (let j = i + 1; j < els.length; j++) {
+        const b = els[j].getBoundingClientRect();
+        const x = Math.min(a.right, b.right) - Math.max(a.left, b.left), y = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+        // Round pad buttons: compare circles, not their square boxes.
+        const round = els[i].closest('#pad') && els[j].closest('#pad');
+        const clash = round ? Math.hypot(a.x + a.width / 2 - b.x - b.width / 2, a.y + a.height / 2 - b.y - b.height / 2) < (a.width + b.width) / 2 : x > 1 && y > 1;
+        if (clash) out.push(`${label(els[i])} / ${label(els[j])}`);
+      }
     }
-    for (const e of els) { const a = e.getBoundingClientRect(); if (a.left < -1 || a.top < -1 || a.right > innerWidth + 1 || a.bottom > innerHeight + 1) out.push('offscreen ' + (e.id || e.dataset.act)); }
+    const pad = document.getElementById('pad').getBoundingClientRect(), stick = document.getElementById('joy').getBoundingClientRect();
+    if (!(stick.left < innerWidth / 4 && stick.bottom > innerHeight * 0.75)) out.push('joystick not bottom-left');
+    if (!(pad.right > innerWidth * 0.95 && pad.bottom > innerHeight * 0.95)) out.push('buttons not bottom-right');
     return out;
   });
-  check(`${name}: controls fit without overlapping`, overlaps.length === 0, overlaps.join('; '));
+  check(`${name}: no overlaps, everything on screen`, problems.length === 0, problems.join('; '));
   await shot(m.page, name);
+  await m.page.evaluate(() => window.game.menus.pause());
+  const panel = await m.page.$eval('.card', (e) => { const b = e.getBoundingClientRect(); return b.top >= 0 && b.bottom <= innerHeight; });
+  check(`${name}: menu fits`, panel);
+  await m.context.close();
+}
+
+// ---- Held upright, with a browser that refuses to lock ----
+for (const [width, height] of [[390, 844], [800, 1280]]) {
+  const name = `${width}x${height}`;
+  const m = await open({ viewport: { width, height }, isMobile: true, hasTouch: true });
+  await m.page.evaluate(() => (screen.orientation.lock = () => Promise.reject(new Error('NotSupportedError'))));
+  const visible = () => m.page.$eval('#rotate', (e) => getComputedStyle(e).display !== 'none');
+  const shown = await visible();
+  await shot(m.page, 'rotate-' + name);
+  await m.page.evaluate(() => window.game.start());
+  const t0 = await m.page.evaluate(() => window.game.sky.hour);
+  await m.page.waitForTimeout(700);
+  const paused = await m.page.evaluate((t) => window.game.sky.hour === t, t0);
+  await m.page.tap('#btnRotate');
+  await m.page.setViewportSize({ width: height, height: width });
+  await m.page.waitForTimeout(700);
+  const after = await m.page.evaluate((t) => ({ resumed: window.game.sky.hour > t, aspect: window.game.cam.camera.aspect }), t0);
+  check(`${name}: rotate message shows, game waits, resumes when turned`, shown && paused && !(await visible()) && after.resumed && after.aspect > 1, JSON.stringify({ shown, paused, ...after }));
   await m.context.close();
 }
 
