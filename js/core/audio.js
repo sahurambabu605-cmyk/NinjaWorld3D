@@ -86,6 +86,12 @@ export class Sound {
     }
   }
 
+  footfall(surface, running) {
+    if (!this.sfxOn || !this.ctx) return;
+    const [freq, dur, vol] = { grass: [2600, 0.07, 0.07], dirt: [700, 0.07, 0.13], sand: [1500, 0.1, 0.09], stone: [1900, 0.035, 0.14], rock: [1700, 0.04, 0.13], snow: [3600, 0.12, 0.08], water: [900, 0.22, 0.2], wood: [320, 0.07, 0.22] }[surface];
+    this.noise(dur, freq * (0.85 + Math.random() * 0.3), vol * (running ? 1.2 : 0.8));
+  }
+
   /** Schedules the generative score a little ahead of time. */
   update(raining, night) {
     if (!this.ctx) return;

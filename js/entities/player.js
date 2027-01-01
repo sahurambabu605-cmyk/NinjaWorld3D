@@ -24,7 +24,7 @@ export class Player {
     this.vy = 0; this.grounded = true; this.jumps = 0; this.yaw = 0; this.speed = 0;
     this.stamina = 100; this.attackT = -1; this.combo = 0; this.comboTimer = 0; this.queued = false;
     this.rollT = -1; this.rollCd = 0; this.blocking = false; this.blockAge = 0; this.hurtT = 0; this.castT = 0;
-    this.dead = -1; this.invuln = 1.5;
+    this.dead = -1; this.invuln = 1.5; this.auraT = 0; this.auraColor = 0x4fb8ff;
   }
 
   get alive() { return this.dead < 0; }
@@ -35,6 +35,7 @@ export class Player {
     this.invuln = Math.max(0, this.invuln - dt);
     this.hurtT = Math.max(0, this.hurtT - dt);
     this.castT = Math.max(0, this.castT - dt);
+    this.auraT = Math.max(0, this.auraT - dt);
     this.rollCd = Math.max(0, this.rollCd - dt);
     this.comboTimer -= dt;
     if (!this.alive) { this.dead += dt; animate(this.rig, this.pose(), dt); return; }
@@ -74,7 +75,7 @@ export class Player {
     if (this.blocking) speed *= 0.3;
     if (this.attackT >= 0) speed *= 0.2;
     if (wading) speed *= 0.55;
-    this.stamina = clamp(this.stamina + (sprinting && this.rollT < 0 ? -16 : 18) * dt, 0, 100);
+    this.stamina = clamp(this.stamina + (sprinting && this.rollT < 0 && g.inCombat ? -16 : 18) * dt, 0, 100);
 
     let dx = 0, dz = 0;
     if (this.rollT >= 0) {
@@ -135,6 +136,7 @@ export class Player {
       const mult = [1, 1.15, 1.8][this.combo];
       const hits = this.game.enemies.damageArc(this.pos, this.yaw, 2.9, 1.25, this.game.progress.damage * mult, this.combo === 2 ? 7 : 3);
       this.game.effects.slash(this.pos, this.yaw, this.combo);
+      if (hits && this.combo === 2) this.game.cam.shake(0.3);
       if (hits) this.chakra = Math.min(this.game.progress.maxChakra, this.chakra + 3);
     }
     if (this.attackT >= len) {
@@ -159,17 +161,20 @@ export class Player {
     this.cooldowns[id] = a.cd;
     const target = this.aim(id === 'whirlwind' ? 4 : 24, wantYaw);
     this.castT = 0.28;
+    this.auraT = id === 'shuriken' ? 0.15 : 0.8;
+    this.auraColor = { shuriken: 0x9fdcff, fireball: 0xff7a1f, whirlwind: 0x6fffe8, clone: 0xffffff, lightning: 0x8fa8ff }[id];
     const dmg = p.damage;
     if (id === 'shuriken') { p.items.shuriken--; g.effects.shoot('player', this.pos, this.yaw, dmg * 0.7, 'star', target); g.sound.play('throw'); }
     else if (id === 'fireball') { g.effects.shoot('player', this.pos, this.yaw, dmg * 2.4, 'fire', target); g.sound.play('fire'); }
     else if (id === 'whirlwind') {
       g.enemies.damageArc(this.pos, this.yaw, 6, Math.PI, dmg * 2, 12);
-      g.effects.ring(this.pos, 6, 0x9ff6ff); g.sound.play('dodge'); this.invuln = Math.max(this.invuln, 0.6);
+      g.effects.ring(this.pos, 6, 0x9ff6ff); g.effects.vortex(this.pos); g.cam.shake(0.28); g.sound.play('dodge'); this.invuln = Math.max(this.invuln, 0.6);
     } else if (id === 'clone') { g.effects.spawnClone(this.pos, this.yaw, dmg); g.sound.play('clone'); }
     else if (id === 'lightning') {
       const hit = g.enemies.nearest(this.pos, 20, 4);
       for (const e of hit) { g.effects.bolt(e.pos); e.damage(dmg * 3, this.pos, 2, true); }
       if (!hit.length) g.effects.bolt({ x: this.pos.x + Math.sin(this.yaw) * 6, y: this.pos.y, z: this.pos.z + Math.cos(this.yaw) * 6 });
+      g.cam.shake(0.45);
       g.sound.play('zap');
     }
     return true;
@@ -204,6 +209,7 @@ export class Player {
     } else {
       this.hurtT = 0.25;
       this.invuln = 0.45;
+      if (amount > 14) g.cam.shake(0.25);
       g.sound.play('hurt');
       g.hud.flash();
     }

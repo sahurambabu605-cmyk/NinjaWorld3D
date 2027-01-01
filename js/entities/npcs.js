@@ -25,8 +25,8 @@ export class Npcs {
   update(dt, player) {
     for (const n of this.list) {
       const d = dist2d(n.pos.x, n.pos.z, player.pos.x, player.pos.z);
-      n.rig.root.visible = d < 80;
-      if (d >= 80) continue;
+      n.rig.root.visible = d < 70;
+      if (d >= 70) continue;
       let speed = 0;
       if (d < 4) n.yaw = turnTo(n.yaw, angleTo(n.pos.x, n.pos.z, player.pos.x, player.pos.z), 5 * dt);
       else if (n.def.wander) {

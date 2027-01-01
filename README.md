@@ -12,7 +12,7 @@ cd NinjaWorld3D
 python3 -m http.server 8000     # or: npx serve
 ```
 
-Open <http://localhost:8000>. An internet connection is needed: Three.js 0.160.0 loads from jsDelivr (unpkg as fallback).
+Open <http://localhost:8000>. Three.js (r160) is bundled in `vendor/`, so nothing is downloaded from elsewhere.
 
 To try it on a phone on the same Wi-Fi, open `http://<your-computer's-IP>:8000`.
 
@@ -46,16 +46,23 @@ The game is landscape only on phones and tablets. Tapping **New Game** or **Cont
 
 ## What's in the game
 
-- A walled village, forests, mountains, a river with two bridges, two hidden caves and four enemy strongholds
+- A 1.2 km world: rolling meadows, mountains, stepped cliffs, a river, a lake and waterfall, forests and connecting roads
+- Leafstone Village with timber houses, tiled roofs, market square, gates, palisade and walking townsfolk
+- Landmarks (a five-storey pagoda, a giant tree, the waterfall), two hidden caves and four enemy strongholds
+- Wind in grass and leaves, drifting petals, moving clouds, reflective water, moving sun shadows, dust and footsteps by surface, chakra and impact effects, camera shake
 - Six main quests ending in a boss fight, plus three side quests
-- Five abilities (shuriken, fireball, cyclone, shadow clone, lightning); the last two are unlocked by quests
-- Grunts, kunai throwers, brutes and a boss, with telegraphed attacks and guarding
+- Five abilities; shadow clone and lightning are unlocked by quests
 - Levels, coins, a shop, inventory, pickups and treasure chests
-- Day and night, rain, storms, snow and fog
-- Synthesised music and sound effects
-- Autosave to `localStorage` (per browser and device)
+- Day and night, rain, storms, snow and fog, synthesised music and sound
+- Autosave to `localStorage`. Saves made on the earlier, smaller map keep all progress and restart in the village.
 
-The characters and scenery are procedural models built in code and animated with jointed rigs, so there are no asset files to download.
+All models and textures are generated in code, so there are no asset files to download.
+
+## Graphics settings
+
+Pause menu → **Graphics quality**. **Auto** starts at a medium level and lowers resolution, then detail, if frames are slow. **Low** turns off shadows and shortens detail distances.
+
+How some effects are done: ambient occlusion is baked into vertex colours, and water reflects the sky and sun (not the surrounding scenery).
 
 ## Project layout
 
@@ -63,7 +70,8 @@ The characters and scenery are procedural models built in code and animated with
 index.html, css/       page and styles
 js/boot.js, main.js    loading and game loop
 js/core/               input, audio, saving, maths
-js/world/              terrain, scenery, physics, sky and weather
+js/world/              terrain, vegetation, buildings, water, sky, physics
+vendor/                Three.js r160 (MIT licence)
 js/entities/           models, player, enemies, NPCs, effects, camera
 js/game/               quest data and progression
 js/ui/                 HUD, minimap, menus
@@ -72,6 +80,11 @@ tests/                 automated playthrough
 
 ## Tests
 
-With Node, Playwright and Chrome installed: `node tests/run.mjs [screenshot-folder]`.
+With Node, Playwright and Chrome installed:
 
-The tests replace Three.js with a small stand-in (`tests/three-stub.js`) so they run offline. They check gameplay, saving, touch input and layout, but **not** rendering with the real Three.js library or frame rate on a real phone.
+```bash
+node tests/run.mjs [screenshot-folder]     # gameplay, saves, touch, landscape layout
+node tests/look.mjs <screenshot-folder>    # views around the world, with draw-call counts
+```
+
+They run in headless desktop Chrome with software graphics. They do **not** measure frame rate on a real phone.

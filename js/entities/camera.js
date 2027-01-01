@@ -3,7 +3,7 @@ import { terrainHeight } from '../world/terrain.js';
 
 export class FollowCamera {
   constructor(THREE, physics) {
-    this.camera = new THREE.PerspectiveCamera(60, 1, 0.5, 600);
+    this.camera = new THREE.PerspectiveCamera(60, 1, 0.4, 2200);
     this.physics = physics;
     this.yaw = 0;
     this.pitch = 0.33;
@@ -11,7 +11,10 @@ export class FollowCamera {
     this.target = new THREE.Vector3();
     this.idle = 0;
     this.ready = false;
+    this.trauma = 0;
   }
+
+  shake(amount) { this.trauma = Math.min(0.7, Math.max(this.trauma, amount)); }
 
   resize(w, h) {
     this.camera.aspect = w / h;
@@ -56,5 +59,13 @@ export class FollowCamera {
     const x = t.x + dx * this.dist, z = t.z + dz * this.dist;
     this.camera.position.set(x, Math.max(t.y + sp * this.dist, terrainHeight(x, z) + 0.6), z);
     this.camera.lookAt(t);
+    if (this.trauma > 0) {
+      // Subtle and short: offset grows with the square of the remaining trauma.
+      const k = this.trauma * this.trauma;
+      this.camera.position.x += (Math.random() - 0.5) * k;
+      this.camera.position.y += (Math.random() - 0.5) * k;
+      this.camera.rotateZ((Math.random() - 0.5) * k * 0.08);
+      this.trauma = Math.max(0, this.trauma - dt * 1.8);
+    }
   }
 }

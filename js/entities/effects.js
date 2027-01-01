@@ -1,5 +1,5 @@
 // Projectiles, pickups, the shadow clone and short-lived visual effects.
-import { CAVES, CAMPS } from '../world/layout.js';
+import { CAVES, CAMPS, ROADS } from '../world/layout.js';
 import { terrainHeight } from '../world/terrain.js';
 import { dist2d, angleTo, turnTo, rng } from '../core/utils.js';
 import { animate } from './models.js';
@@ -45,16 +45,19 @@ export class Effects {
       this.pickups.push({ id, kind, amount, once, mesh, x, z, y, wait: 0, respawn: true });
     };
     // Herbs grow in the meadows and woods; they come back after a while.
-    [[-78, 22], [-90, -14], [-108, 52], [-68, 60], [-140, -20], [30, 92], [-30, 100], [-100, 90], [50, -70], [-60, -80]]
+    [[-195, 55], [-230, -35], [-270, 130], [-170, 150], [-350, -50], [75, 230], [-75, 250], [-250, 225], [125, -175], [-150, -200]]
       .forEach(([x, z], i) => add('herb' + i, 'herb', x, z));
-    [[-150, 95], [-40, -130], [25, -140], [160, -90], [-170, 122], [57, -182], [150, 110]]
+    [[-375, 238], [-100, -325], [62, -350], [400, -225], [-425, 305], [143, -448], [375, 275]]
       .forEach(([x, z], i) => add('ore' + i, 'ore', x, z));
     add('scroll', 'scroll', CAVES[0].x, CAVES[0].z, 1, true);
     add('chest-moss', 'chest', CAVES[0].x - 3, CAVES[0].z + 3, 120, true);
     add('chest-frost', 'chest', CAVES[1].x, CAVES[1].z - 4, 200, true);
-    add('chest-fort', 'chest', CAMPS.fortress.x + 12, CAMPS.fortress.z + 8, 150, true);
-    for (let i = 0; i < 45; i++) {
-      const x = (rand() - 0.5) * 320, z = (rand() - 0.5) * 320;
+    add('chest-fort', 'chest', CAMPS.fortress.x + 18, CAMPS.fortress.z + 12, 150, true);
+    for (let i = 0; i < 140; i++) {
+      // Most coins lie along the roads.
+      const road = ROADS[Math.floor(rand() * ROADS.length)], j = 1 + Math.floor(rand() * (road.p.length - 1)), t = rand();
+      const x = road.p[j - 1][0] + (road.p[j][0] - road.p[j - 1][0]) * t + (rand() - 0.5) * 14;
+      const z = road.p[j - 1][1] + (road.p[j][1] - road.p[j - 1][1]) * t + (rand() - 0.5) * 14;
       if (terrainHeight(x, z) > 1 && !this.game.physics.blocked(x, terrainHeight(x, z) + 0.5, z, 0.5)) add('c' + i, 'coin', x, z, 5);
     }
   }
@@ -109,19 +112,28 @@ export class Effects {
     holder.add(m);
     this.addFx(holder, 0.16, (k) => { m.material.opacity = 1 - k; holder.rotation.y = yaw + (k - 0.5) * (combo === 1 ? -0.8 : 0.8); });
   }
-  spark(pos, color) {
-    for (let i = 0; i < 5; i++) {
-      const m = this.fading(this.sparkGeo, color);
-      const a = Math.random() * 6.28, v = 2 + Math.random() * 3, up = 1 + Math.random() * 3, x = pos.x, y = pos.y + 1.2, z = pos.z;
-      m.position.set(x, y, z);
-      this.addFx(m, 0.35, (k) => { m.position.set(x + Math.sin(a) * v * k * 0.4, y + up * k * 0.4 - k * k, z + Math.cos(a) * v * k * 0.4); m.material.opacity = 1 - k; });
+  /** A hit: white flash, coloured sparks. */
+  impact(pos, color, power = 1) {
+    const fx = this.game.particles, y = pos.y + 1.2;
+    fx.glow.emit(pos.x, y, pos.z, { color: 0xffffff, life: 0.13, size: 1.5 * power, end: 2.6 * power, alpha: 0.9 });
+    fx.burst(pos.x, y, pos.z, color, Math.round(9 * power), 6 * power);
+  }
+  vortex(pos) {
+    const fx = this.game.particles;
+    for (let i = 0; i < 70; i++) {
+      const a = (i / 70) * Math.PI * 6, r = 1 + (i / 70) * 4;
+      fx.glow.emit(pos.x + Math.cos(a) * r, pos.y + 0.3 + (i / 70) * 2, pos.z + Math.sin(a) * r, { color: 0x6fffe8, vx: -Math.sin(a) * 9, vz: Math.cos(a) * 9, drag: 3, life: 0.5, size: 0.5, end: 0.05 });
     }
   }
+  spark(pos, color) { this.game.particles.burst(pos.x, pos.y + 1.2, pos.z, color, 12, 6); }
   bolt(pos) {
     const m = this.fading(this.boltGeo, 0xcfe8ff);
     m.position.set(pos.x, pos.y + 11, pos.z);
     this.addFx(m, 0.3, (k) => { m.material.opacity = 1 - k; m.rotation.y = k * 9; });
     this.ring(pos, 2.5, 0x9fd0ff);
+    const fx = this.game.particles;
+    for (let i = 0; i < 24; i++) fx.glow.emit(pos.x + (Math.random() - 0.5) * 0.9, pos.y + i * 0.9, pos.z + (Math.random() - 0.5) * 0.9, { color: 0xbfd4ff, life: 0.3, size: 1.5, end: 0.2 });
+    fx.burst(pos.x, pos.y + 0.5, pos.z, 0x9fc8ff, 24, 9);
   }
 
   spawnClone(pos, yaw, damage) {
@@ -182,6 +194,9 @@ export class Effects {
           g.enemies.damageArc({ x: p.x, y: p.y - 1.2, z: p.z }, 0, 3.6, Math.PI, s.damage, 8);
           this.ring({ x: p.x, y: p.y - 1, z: p.z }, 3.6, 0xff8a2a);
           this.spark({ x: p.x, y: p.y - 1.2, z: p.z }, 0xff8a2a);
+          this.game.particles.burst(p.x, p.y, p.z, 0xffb040, 40, 11, { size: 0.7, life: 0.6 });
+          this.game.particles.burst(p.x, p.y, p.z, 0x55505a, 16, 4, { soft: true, size: 1.6, gravity: -1, life: 0.9 });
+          if (dist2d(p.x, p.z, player.pos.x, player.pos.z) < 25) this.game.cam.shake(0.4);
         }
         scene.remove(s.mesh);
         this.shots.splice(i, 1);

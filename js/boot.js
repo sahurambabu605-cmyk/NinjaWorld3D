@@ -1,20 +1,16 @@
-// Loads Three.js (with a fallback CDN) before starting the game.
-const SOURCES = [
-  'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js',
-  'https://unpkg.com/three@0.160.0/build/three.module.js',
-];
-
+// Loads the bundled Three.js, then starts the game.
 const msg = document.getElementById('loadMsg');
 
 async function boot() {
-  let THREE = null;
-  for (const url of SOURCES) {
-    try { THREE = await import(url); break; } catch (e) { console.warn('Could not load', url, e); }
-  }
-  if (!THREE) {
-    msg.textContent = 'Could not download Three.js. Check your connection and reload.';
+  let THREE;
+  try { THREE = await import('../vendor/three.module.min.js'); }
+  catch (e) {
+    console.error(e);
+    msg.textContent = 'Could not load the game files. Check your connection and reload.';
     return;
   }
+  msg.textContent = 'Building the world…';
+  await new Promise((r) => setTimeout(r, 60)); // let the message paint
   try {
     const { Game } = await import('./main.js');
     window.game = new Game(THREE);

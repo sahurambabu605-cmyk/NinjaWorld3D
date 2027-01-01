@@ -114,7 +114,7 @@ export class Menus {
       const c = this.el('canvas');
       c.id = 'bigmap';
       c.width = c.height = 480;
-      this.game.minimap.draw(c, 240);
+      this.game.minimap.draw(c, 512);
       this.el('p', 'North is up. Yellow: quests · Red: enemies · Purple: caves you have found');
     });
   }

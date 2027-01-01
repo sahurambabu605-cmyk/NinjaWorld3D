@@ -1,36 +1,65 @@
 // Jointed anime-style characters built from primitives, plus their animation.
 import { clamp } from '../core/utils.js';
+import { createGeom } from '../world/geom.js';
 
 export function createModels(THREE, toon) {
   const cache = new Map();
   const geo = (key, make) => cache.get(key) || (cache.set(key, make()), cache.get(key));
   const box = (w, h, d) => geo(`b${w},${h},${d}`, () => new THREE.BoxGeometry(w, h, d));
-  const ball = (r) => geo(`s${r}`, () => new THREE.SphereGeometry(r, 12, 9));
-  const cone = (r, h) => geo(`k${r},${h}`, () => new THREE.ConeGeometry(r, h, 6));
+  const ball = (r) => geo(`s${r}`, () => new THREE.SphereGeometry(r, 16, 12));
+  const cone = (r, h) => geo(`k${r},${h}`, () => new THREE.ConeGeometry(r, h, 7));
+  const limbGeo = (r, h) => geo(`l${r},${h}`, () => new THREE.CapsuleGeometry(r, h, 3, 10));
+  const chest = () => geo('chest', () => new THREE.CylinderGeometry(0.33, 0.25, 0.68, 12).scale(1, 1, 0.64));
+  const { Batch } = createGeom(THREE);
   const outline = new THREE.MeshBasicMaterial({ color: 0x120c1c, side: THREE.BackSide });
-  const shadowMat = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.3, depthWrite: false });
+  // Outlines are the back faces of a slightly inflated copy.
+  outline.onBeforeCompile = (s) => { s.vertexShader = s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed += normalize(normal) * 0.018;'); };
+  const shadowMat = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.2, depthWrite: false });
   const shadowGeo = new THREE.CircleGeometry(0.55, 14);
 
   function part(parent, g, color, x, y, z, ink = true) {
-    const m = new THREE.Mesh(g, toon(color));
+    const m = new THREE.Object3D();
     m.position.set(x, y, z);
-    if (ink) { const o = new THREE.Mesh(g, outline); o.scale.set(1.09, 1.07, 1.09); m.add(o); }
+    m.userData = { g, color, ink };
     parent.add(m);
     return m;
   }
   const joint = (parent, x, y, z) => { const g = new THREE.Group(); g.position.set(x, y, z); parent.add(g); return g; };
 
+  /** Bakes the parts hanging off each joint into one coloured mesh plus one outline. */
+  function bake(group) {
+    const solid = new Batch(), ink = new Batch();
+    for (const child of [...group.children]) {
+      if (child.isGroup) { bake(child); continue; }
+      const { g, color, ink: lined } = child.userData;
+      const o = { x: child.position.x, y: child.position.y, z: child.position.z, rx: child.rotation.x, ry: child.rotation.y, rz: child.rotation.z };
+      solid.add(g, color, o);
+      if (lined) ink.add(g, color, o);
+      group.remove(child);
+    }
+    if (solid.empty) return;
+    const mesh = new THREE.Mesh(solid.geometry(), toon(0xffffff, { vertexColors: true }));
+    mesh.castShadow = true;
+    group.add(mesh);
+    if (!ink.empty) group.add(new THREE.Mesh(ink.geometry(), outline));
+  }
+
   function ninja({ suit, hair, band = 0xd8382f, skin = 0xffd2ad, sword = true, scale = 1, mask = false }) {
     const root = new THREE.Group();
     const body = joint(root, 0, 0, 0);           // bobbing / rolling pivot
     const hips = joint(body, 0, 0.95, 0);
-    part(hips, box(0.5, 0.22, 0.32), 0x2a2233, 0, 0, 0);
+    part(hips, limbGeo(0.16, 0.18), 0x2a2233, 0, 0, 0).rotation.z = Math.PI / 2;
     const torso = joint(hips, 0, 0.1, 0);
-    part(torso, box(0.58, 0.66, 0.36), suit, 0, 0.33, 0);
-    part(torso, box(0.6, 0.12, 0.38), band, 0, 0.06, 0, false);
+    part(torso, chest(), suit, 0, 0.34, 0);
+    part(torso, box(0.52, 0.12, 0.35), band, 0, 0.08, 0, false);
+    part(torso, box(0.08, 0.5, 0.02), 0x2a2233, 0, 0.38, 0.2, false);
     const head = joint(torso, 0, 0.72, 0);
     part(head, ball(0.29), skin, 0, 0.23, 0);
-    for (const s of [-1, 1]) part(head, box(0.075, 0.11, 0.03), 0x241a3a, s * 0.11, 0.22, 0.28, false);
+    for (const s of [-1, 1]) {
+      part(head, box(0.1, 0.11, 0.03), 0xffffff, s * 0.11, 0.22, 0.27, false);
+      part(head, box(0.065, 0.09, 0.03), 0x2a2a6a, s * 0.11, 0.215, 0.285, false);
+      part(head, box(0.12, 0.025, 0.03), 0x241a3a, s * 0.11, 0.3, 0.282, false);
+    }
     part(head, box(0.54, 0.11, 0.54), band, 0, 0.37, 0, false);
     part(head, box(0.22, 0.09, 0.03), 0xc9d2dd, 0, 0.37, 0.28, false);
     if (mask) part(head, box(0.42, 0.18, 0.3), 0x221a2e, 0, 0.09, 0.14, false);
@@ -40,9 +69,9 @@ export function createModels(THREE, toon) {
       .forEach(([x, y, z, rx, rz]) => part(head, cone(0.12, 0.3), hair, x, y, z, false).rotation.set(rx, 0, rz));
     const limb = (parent, x, y, w, len, color, endColor) => {
       const top = joint(parent, x, y, 0);
-      part(top, box(w, len, w), color, 0, -len / 2, 0);
+      part(top, limbGeo(w / 2, len - w / 2), color, 0, -len / 2, 0);
       const low = joint(top, 0, -len, 0);
-      part(low, box(w * 0.9, len, w * 0.9), color, 0, -len / 2, 0);
+      part(low, limbGeo(w * 0.43, len - w / 2), color, 0, -len / 2, 0);
       part(low, box(w, 0.13, w * 1.25), endColor, 0, -len, 0.03, false);
       return [top, low];
     };
@@ -62,6 +91,7 @@ export function createModels(THREE, toon) {
     shadow.rotation.x = -Math.PI / 2;
     shadow.position.y = 0.06;
     root.add(shadow);
+    bake(body);
     root.scale.set(scale, scale, scale);
     return { root, body, hips, torso, head, armL, armR, foreL, foreR, legL, legR, shinL, shinR, blade, shadow, phase: 0, scale };
   }
@@ -74,6 +104,7 @@ export function createModels(THREE, toon) {
     part(body, box(1.3, 0.16, 0.16), 0x6e4327, 0, 1.45, 0, false);
     part(body, ball(0.3), 0xd8b56a, 0, 1.95, 0);
     part(body, box(0.34, 0.34, 0.03), 0xd8382f, 0, 1.25, 0.24, false);
+    bake(body);
     return { root, body, phase: 0, scale: 1 };
   }
 

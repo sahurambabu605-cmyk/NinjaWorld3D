@@ -63,7 +63,7 @@ class Enemy {
     }
     this.hp -= amount;
     g.hud.damageNumber(this.pos, Math.round(amount));
-    g.effects.spark(this.pos, 0xffe27a);
+    g.effects.impact(this.pos, 0xffe27a, amount > g.progress.damage * 1.5 ? 1.6 : 1);
     if (from && def.speed) {
       const a = angleTo(from.x, from.z, this.pos.x, this.pos.z), k = knock / (def.scale || 1);
       this.kbx = Math.sin(a) * k; this.kbz = Math.cos(a) * k;
@@ -153,7 +153,7 @@ class Enemy {
       case 'slam':
         if (this.t <= 0) {
           if (dist2d(this.pos.x, this.pos.z, target.pos.x, target.pos.z) < 7 && target.pos.y - this.pos.y < 1.2) target.damage(def.dmg * this.power * 1.4, null);
-          g.effects.spark(this.pos, 0xff3050); g.sound.play('thunder');
+          g.effects.impact(this.pos, 0xff3050, 2); g.cam.shake(0.6); g.sound.play('thunder');
           this.state = 'recover'; this.t = 1.2;
         }
         break;
@@ -213,7 +213,7 @@ export class Enemies {
     let engaged = false;
     for (const e of this.list) {
       const d = dist2d(e.pos.x, e.pos.z, player.pos.x, player.pos.z);
-      if (d > 80 && e.alive) { e.rig.root.visible = false; continue; }
+      if (d > 95 && e.alive) { e.rig.root.visible = false; continue; }
       if (e.alive) e.rig.root.visible = true;
       e.update(dt, player, tokens);
       if (e.alive && e.type !== 'dummy' && e.state !== 'idle' && e.state !== 'return') engaged = true;

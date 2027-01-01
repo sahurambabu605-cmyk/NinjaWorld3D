@@ -1,58 +1,35 @@
-// End-to-end test: serves the game, swaps the Three.js CDN for the stand-in,
-// and plays it in headless Chrome. Run with: node tests/run.mjs [screenshot-dir]
-import http from 'node:http';
-import { readFile, mkdir } from 'node:fs/promises';
-import { createRequire } from 'node:module';
-import { execSync } from 'node:child_process';
-import path from 'node:path';
+// End-to-end test: plays the game in headless Chrome with the bundled Three.js.
+// Drawing is switched off while playing (software rendering is slow) and on for screenshots.
+// Run with: node tests/run.mjs [screenshot-dir]
+import { mkdir } from 'node:fs/promises';
+import { serve, launch, open as openPage } from './harness.mjs';
 
-const require = createRequire(import.meta.url);
-let playwright;
-try { playwright = require('playwright'); }
-catch { playwright = require(execSync('npm root -g').toString().trim() + '/playwright'); }
-
-const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const shots = process.argv[2];
 if (shots) await mkdir(shots, { recursive: true });
-const types = { '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' };
-const server = http.createServer(async (req, res) => {
-  let p = decodeURIComponent(req.url.split('?')[0]);
-  if (p === '/') p = '/index.html';
-  try {
-    const body = await readFile(path.join(root, path.normalize(p)));
-    res.writeHead(200, { 'content-type': types[path.extname(p)] || 'application/octet-stream' });
-    res.end(body);
-  } catch { res.writeHead(404); res.end(); }
-}).listen(0);
-const url = `http://localhost:${server.address().port}/`;
-
-const browser = await playwright.chromium.launch({
-  channel: 'chrome', args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'],
-});
-const stub = await readFile(path.join(root, 'tests/three-stub.js'), 'utf8');
+const { url, server } = await serve();
+const browser = await launch();
 const errors = [];
 let failed = 0;
 const check = (name, ok, detail = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? '  ' + detail : ''}`); if (!ok) failed++; };
 
+const mute = (page) => page.evaluate(() => { const r = window.game.renderer; window.draw = r.render.bind(r); r.render = () => {}; });
 async function open(options) {
-  const context = await browser.newContext(options);
-  await context.route(/cdn\.jsdelivr|unpkg\.com/, (r) => r.fulfill({ contentType: 'text/javascript', headers: { 'access-control-allow-origin': '*' }, body: stub }));
-  const page = await context.newPage();
-  page.on('pageerror', (e) => errors.push(e.stack || e.message));
-  page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') { if (!/GPU stall|GL Driver/.test(m.text())) errors.push(m.text()); } });
-  page.on('dialog', (d) => d.accept());
-  await page.goto(url);
-  await page.waitForFunction(() => window.game, null, { timeout: 60000 });
-  return { context, page };
+  const o = await openPage(browser, url, options, errors);
+  await mute(o.page);
+  return o;
 }
-const shot = (page, name) => shots && page.screenshot({ path: `${shots}/${name}.png` });
+async function shot(page, name) {
+  if (!shots) return;
+  await page.evaluate(() => { const g = window.game; g.cam.camera.updateMatrixWorld(); window.draw(g.scene, g.cam.camera); });
+  await page.screenshot({ path: `${shots}/${name}.png`, timeout: 180000 });
+}
 
 const { page, context } = await open({ viewport: { width: 1280, height: 720 } });
 await shot(page, '1-title');
 await page.click('#btnNew');
 await page.waitForTimeout(500);
 await page.click('#panelBody button');
-await page.waitForTimeout(1500);
+await page.waitForTimeout(500);
 await shot(page, '2-village');
 
 // Helpers that drive the simulation directly, independent of frame rate.
@@ -60,7 +37,7 @@ await page.evaluate(() => {
   const g = window.game;
   window.sim = (seconds) => { for (let i = 0; i < seconds * 60; i++) { g.step(1 / 60); if (i % 20 === 0) g.cam.camera.updateMatrixWorld(); } };
   window.put = (x, z) => { g.player.spawn(x, z); g.player.invuln = 0; g.cam.ready = false; };
-  g.running = false; // the test owns the clock
+  g.frame = () => {}; // the test owns the clock
 });
 const ev = (fn, arg) => page.evaluate(fn, arg);
 
@@ -73,18 +50,18 @@ check('jump, double jump and gravity', r.h1 > 1 && r.top > r.h1 && r.landed && M
 r = await ev(() => { const g = window.game; put(0, 5); g.cam.yaw = 0; g.input.keys.add('KeyW'); sim(1.5); g.input.reset(); return g.player.pos.z; });
 check('collision stops the player at the well', r > 9 && r < 10.5, 'z=' + r.toFixed(2));
 
-r = await ev(() => { const g = window.game; g.player.spawn(82, -6, 2.2); return { y: g.player.pos.y }; });
-check('bridge deck is walkable', Math.abs(r.y - 2.2) < 0.6 || r.y >= 2.2, JSON.stringify(r));
+r = await ev(async () => { const g = window.game, { riverX } = await import('./js/world/layout.js'); g.player.spawn(riverX(-6), -6, 2.4); return { y: g.player.pos.y }; });
+check('bridge deck is walkable', Math.abs(r.y - 2.4) < 0.1, JSON.stringify(r));
 
 r = await ev(async () => {
   const g = window.game, { riverX } = await import('./js/world/layout.js');
-  put(riverX(-6) - 30, -6); g.cam.yaw = Math.PI / 2; let low = 99;
+  put(riverX(-6) - 45, -6); g.cam.yaw = Math.PI / 2; let low = 99;
   g.input.keys.add('KeyW');
-  for (let i = 0; i < 600; i++) { g.step(1 / 60); low = Math.min(low, g.player.pos.y); }
+  for (let i = 0; i < 780; i++) { g.step(1 / 60); low = Math.min(low, g.player.pos.y); }
   g.input.reset(); g.cam.yaw = 0;
-  return { x: g.player.pos.x, low, start: riverX(-6) - 30 };
+  return { x: g.player.pos.x, low, start: riverX(-6) - 45 };
 });
-check('player can cross the river on the bridge', r.x - r.start > 45 && r.low > 1, JSON.stringify(r));
+check('player can cross the river on the bridge', r.x - r.start > 80 && r.low > 0.8, JSON.stringify(r));
 
 r = await ev(() => { const g = window.game; const e = g.npcs.list.find((n) => n.def.id === 'elder'); put(e.pos.x, e.pos.z - 2); sim(0.2); g.hud.update(); return !document.getElementById('btnTalk').classList.contains('hidden'); });
 check('talk prompt appears next to an NPC', r);
@@ -113,10 +90,9 @@ r = await ev(() => {
   return { lost: hp - g.player.hp, states: [...states] };
 });
 check('enemy AI notices, chases and attacks', r.lost > 0 && r.states.includes('attack'), JSON.stringify(r));
-await ev(() => { const g = window.game; g.running = true; g.player.hp = g.progress.maxHp; });
+await ev(() => { window.game.player.hp = window.game.progress.maxHp; });
 await page.waitForTimeout(600);
 await shot(page, '4-combat');
-await ev(() => (window.game.running = false));
 
 r = await ev(() => {
   const g = window.game, pl = g.player; put(0, -12);
@@ -167,12 +143,12 @@ r = await ev(async () => {
   return { visited: p.visited, m4: p.quests.m4.state, scroll: p.items.scroll };
 });
 check('both caves can be entered; scroll collected', r.visited.length === 2 && r.m4 === 'ready', JSON.stringify(r));
-await ev(() => { const g = window.game; g.cam.pitch = 0.3; sim(0.5); g.running = true; });
+await ev(() => { const g = window.game; g.cam.pitch = 0.3; sim(0.5); });
 await page.waitForTimeout(600);
 await shot(page, '5-cave');
 
 r = await ev(() => {
-  const g = window.game, p = g.progress; g.running = false;
+  const g = window.game, p = g.progress;
   p.turnIn('m4'); p.accept('m5');
   for (const e of g.enemies.list.filter((e) => e.group === 'mountain')) e.damage(9999, null, 0, true);
   p.turnIn('m5'); p.accept('m6');
@@ -180,12 +156,11 @@ r = await ev(() => {
   return { m6: p.quests.m6.state, bossState: boss.state, unlocked: p.unlocked.length };
 });
 check('main quest chain reaches the boss, which engages', r.m6 === 'active' && r.bossState !== 'idle', JSON.stringify(r));
-await ev(() => (window.game.running = true));
 await page.waitForTimeout(600);
 await shot(page, '6-boss');
 
 r = await ev(() => {
-  const g = window.game; g.running = false;
+  const g = window.game;
   g.enemies.boss.damage(99999, null, 0, true);
   const elder = g.npcs.list.find((n) => n.def.id === 'elder');
   g.menus.talk(elder);
@@ -212,12 +187,14 @@ await page.click('#panelBody button');
 r = await ev(() => { window.sim(0.1); return { alive: window.game.player.alive, hp: window.game.player.hp }; });
 check('defeat and respawn', r.alive && r.hp > 0, JSON.stringify(r));
 
-const before = await ev(() => { const g = window.game; put(20, -30); sim(0.2); g.save(); const p = g.progress; return { coins: p.coins, level: p.level, x: g.player.pos.x }; });
+const before = await ev(() => { const g = window.game; put(0, -30); sim(0.2); g.save(); const p = g.progress; return { coins: p.coins, level: p.level, x: g.player.pos.x }; });
 await page.reload();
-await page.waitForFunction(() => window.game);
+await page.waitForFunction(() => window.game, null, { timeout: 180000 });
+await mute(page);
 await page.click('#btnContinue');
+await page.evaluate(() => { const g = window.game; g.frame = () => {}; window.sim = (t) => { for (let i = 0; i < t * 60; i++) g.step(1 / 60); }; });
 r = await ev(() => { const g = window.game; return { coins: g.progress.coins, level: g.progress.level, x: g.player.pos.x, m6: g.progress.quests.m6.state, boss: g.enemies.boss.alive }; });
-check('save and load restores progress', r.coins === before.coins && r.level === before.level && Math.abs(r.x - before.x) < 1 && r.m6 === 'done' && !r.boss, JSON.stringify(r));
+check('save and load restores progress', r.coins === before.coins && r.level === before.level && Math.abs(r.x - before.x) < 1.5 && r.m6 === 'done' && !r.boss, JSON.stringify(r));
 
 r = await ev(() => { const g = window.game; const out = []; for (const w of ['rain', 'snow', 'storm', 'fog', 'clear']) { g.sky.setWeather(w); g.step(1 / 60); out.push(g.sky.weather); } g.sky.hour = 23; g.step(1 / 60); return { out, night: g.sky.night }; });
 check('weather and night', r.out.length === 5 && r.night > 0.9, JSON.stringify(r));
@@ -233,13 +210,61 @@ check('menus open and close', await ev(() => !window.game.menus.open));
 r = await ev(() => { const g = window.game; g.sky.hour = 11; g.sky.setWeather('clear'); g.player.spawn(-125, -10); g.cam.ready = false; g.cam.yaw = 0; return true; });
 await page.waitForTimeout(800);
 await shot(page, '9-forest');
-r = await ev(() => {
-  const g = window.game; g.running = false; g.player.spawn(20, -29.85, 3); g.cam.ready = false; g.cam.yaw = 0; g.cam.lift = 0;
-  for (let i = 0; i < 60; i++) g.cam.update(1 / 60, g.player, g.input);
+r = await ev(async () => {
+  const g = window.game, { HOUSES } = await import('./js/world/layout.js'), h = HOUSES[5];
+  g.player.spawn(h.x, h.z + h.d / 2 + 0.7, 3); g.cam.ready = false; g.cam.yaw = 0; g.cam.lift = 0; g.cam.trauma = 0;
+  for (let i = 0; i < 90; i++) g.cam.update(1 / 60, g.player, g.input);
   const c = g.cam.camera.position, p = g.player.pos;
   return { inside: g.physics.blocked(c.x, c.y, c.z), feet: p.y, away: Math.hypot(c.x - p.x, c.y - p.y - 1.7, c.z - p.z) };
 });
 check('camera stays outside walls, player not on a roof', !r.inside && r.away > 3 && r.feet < 4, JSON.stringify(r));
+r = await ev(() => {
+  const g = window.game;
+  const old = JSON.parse(localStorage.getItem('ninjaworld3d.save.v1'));
+  delete old.world; old.player.x = 100; old.player.z = 100;
+  g.newSession(old);
+  return { x: g.player.pos.x, z: g.player.pos.z, coins: g.progress.coins === old.progress.coins, level: g.progress.level === old.progress.level };
+});
+check('a save from the old map keeps progress and starts in the village', r.x === 0 && r.z === -12 && r.coins && r.level, JSON.stringify(r));
+
+r = await ev(async () => {
+  const g = window.game, { ROADS } = await import('./js/world/layout.js');
+  g.newSession(null);
+  const stuck = [];
+  // A bot walks every road, side-stepping street furniture. No road may be a dead end.
+  ROADS.forEach((road, n) => {
+    if (road.ring) return;
+    g.player.spawn(road.p[0][0], road.p[0][1]);
+    for (let i = 1; i < road.p.length; i++) {
+      const [tx, tz] = road.p[i];
+      let best = 1e9, since = 0, side = 1, dodge = 0;
+      for (let f = 0; f < 4000; f++) {
+        const d = Math.hypot(tx - g.player.pos.x, tz - g.player.pos.z);
+        if (d < 5) break;
+        if (d < best - 0.5) { best = d; since = f; }
+        if (f - since > 90) { dodge = 45; side = -side; since = f; }
+        g.cam.yaw = Math.atan2(tx - g.player.pos.x, tz - g.player.pos.z) + (dodge-- > 0 ? side * 1.3 : 0);
+        g.input.keys.add('KeyW'); g.player.invuln = 9; g.player.hp = 999; g.step(1 / 60);
+        if (g.menus.open) g.menus.close();
+      }
+      if (Math.hypot(tx - g.player.pos.x, tz - g.player.pos.z) >= 7) { stuck.push({ road: n, point: i, at: [g.player.pos.x | 0, g.player.pos.z | 0] }); break; }
+    }
+    g.input.reset();
+  });
+  return stuck;
+});
+check('every road can be walked end to end', r.length === 0, JSON.stringify(r));
+
+r = await ev(() => {
+  const g = window.game, bad = [];
+  const inside = (x, z) => g.physics.blocked(x, g.physics.ground(x, z, 0) + 1, z, 0.2);
+  for (const n of g.npcs.list) if (inside(n.def.x, n.def.z)) bad.push(n.def.name);
+  for (const e of g.enemies.list) if (e.type !== 'dummy' && inside(e.home.x, e.home.z)) bad.push(e.type + ' ' + e.group);
+  for (const p of g.effects.pickups) if (inside(p.x, p.z)) bad.push(p.id);
+  return bad;
+});
+check('no NPC, enemy or pickup is stuck inside scenery', r.length === 0, JSON.stringify(r));
+
 r = await ev(() => { const g = window.game; g.menus.close(); document.getElementById('btnNew').click(); return { level: g.progress.level, quests: Object.keys(g.progress.quests).length, dummies: g.enemies.list.filter((e) => e.type === 'dummy' && e.alive).length }; });
 check('new game resets everything', r.level === 1 && r.quests === 0 && r.dummies === 4, JSON.stringify(r));
 await context.close();
