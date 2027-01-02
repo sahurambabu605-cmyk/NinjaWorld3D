@@ -50,6 +50,19 @@ check('jump, double jump and gravity', r.h1 > 1 && r.top > r.h1 && r.landed && M
 r = await ev(() => { const g = window.game; put(0, 5); g.cam.yaw = 0; g.input.keys.add('KeyW'); sim(1.5); g.input.reset(); return g.player.pos.z; });
 check('collision stops the player at the well', r > 9 && r < 10.5, 'z=' + r.toFixed(2));
 
+// Momentum, walking and vaulting.
+r = await ev(() => {
+  const g = window.game, pl = g.player; put(0, -40); g.cam.yaw = 0; g.input.keys.add('KeyW');
+  sim(0.1); const early = pl.vel; sim(0.6); const full = pl.vel; g.input.keys.clear(); sim(0.08); const slowing = pl.vel; sim(0.6); const stopped = pl.vel;
+  g.input.stick.y = 0.4; sim(0.6); const walk = pl.vel; g.input.stick.y = 0;
+  // A crate-sized block on open road.
+  g.physics.addBox(0, -30, 1.2, 0.3, g.physics.ground(0, -30, 5) + 1.1);
+  put(0, -31.3); g.input.press('jump'); sim(0.1); const vaulting = !!pl.vaulting; sim(0.8); g.input.reset();
+  return { early, full, slowing, stopped, walk, vaulting, z: pl.pos.z, y: pl.pos.y, grounded: pl.grounded };
+});
+check('movement has momentum and a walking pace', r.early > 0.5 && r.early < 4 && r.full > 6.9 && r.slowing > 1 && r.stopped < 0.1 && r.walk > 1 && r.walk < 3, JSON.stringify(r));
+check('jumping at a low obstacle vaults it', r.vaulting && r.z > -29.6 && r.grounded, JSON.stringify(r));
+
 r = await ev(async () => { const g = window.game, { riverX } = await import('./js/world/layout.js'); g.player.spawn(riverX(-6), -6, 2.4); return { y: g.player.pos.y }; });
 check('bridge deck is walkable', Math.abs(r.y - 2.4) < 0.1, JSON.stringify(r));
 
@@ -92,6 +105,22 @@ r = await ev(() => {
   return { people: people.length, unique: looks.size, enemies: [...new Set(g.enemies.list.map((e) => e.type))].length, bad, changed, saved };
 });
 check('characters are distinct, well formed and customisable', r.unique === r.people && r.enemies === 8 && !r.bad && r.changed && r.saved.hairStyle === 1, JSON.stringify(r));
+
+// Both visual styles at every quality level draw without errors.
+r = await ev(() => {
+  const g = window.game, out = [], keep = { ...g.settings }, muted = g.renderer.render;
+  g.renderer.render = window.draw;
+  for (const look of ['cinematic', 'anime']) for (const quality of ['low', 'auto', 'high']) {
+    Object.assign(g.settings, { look, quality }); g.applySettings();
+    const info = g.constructor.prototype.draw.call(g), gl = g.renderer.getContext();
+    const px = new Uint8Array(4); g.renderer.setRenderTarget(null); gl.readPixels(gl.drawingBufferWidth >> 1, gl.drawingBufferHeight >> 2, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    out.push({ look, quality, film: !!g.finish, calls: info.calls, error: gl.getError(), lit: px[0] + px[1] + px[2] });
+  }
+  Object.assign(g.settings, keep); g.applySettings();
+  g.renderer.render = muted;
+  return out;
+});
+check('cinematic and anime styles render at every quality', r.every((o) => !o.error && o.lit > 30 && o.calls > 20 && o.film === (o.look === 'cinematic' && o.quality !== 'low')), JSON.stringify(r));
 
 r = await ev(() => {
   const g = window.game;

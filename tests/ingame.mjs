@@ -16,7 +16,7 @@ await page.evaluate(() => {
   g.menus.close();
   window.step = (s) => { for (let i = 0; i < s * 30; i++) g.step(1 / 30); };
   window.put = (x, z) => { g.player.spawn(x, z); g.player.invuln = 99; g.cam.ready = false; };
-  window.draw = () => { g.cam.camera.updateMatrixWorld(); g.hud.update(); g.animateWorld(g.player.pos); g.renderer.render(g.scene, g.cam.camera); return { calls: g.renderer.info.render.calls, tris: g.renderer.info.render.triangles }; };
+  window.draw = () => { g.cam.camera.updateMatrixWorld(); g.hud.update(); g.animateWorld(g.player.pos); return g.draw(); };
 });
 const VIEWS = {
   office: () => { put(0, 88); const g = window.game; g.cam.yaw = 0; g.input.keys.add('KeyW'); step(2.5); g.input.reset(); step(1); },

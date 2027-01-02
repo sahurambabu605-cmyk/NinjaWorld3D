@@ -3,7 +3,7 @@ import { clamp } from './utils.js';
 
 const KEYS = {
   KeyJ: 'attack', KeyK: 'block', KeyL: 'dodge', Space: 'jump', KeyI: 'special',
-  KeyU: 'cycle', KeyE: 'talk', KeyH: 'potion', ShiftLeft: 'sprint', ShiftRight: 'sprint',
+  KeyU: 'cycle', KeyE: 'talk', KeyH: 'potion', KeyC: 'walk', ShiftLeft: 'sprint', ShiftRight: 'sprint',
   Escape: 'pause', KeyB: 'bag', KeyM: 'map', Digit1: 'ab0', Digit2: 'ab1', Digit3: 'ab2', Digit4: 'ab3', Digit5: 'ab4',
 };
 

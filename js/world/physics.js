@@ -48,6 +48,27 @@ export class Physics {
     return false;
   }
 
+  /**
+   * Looks for a low obstacle just ahead that can be vaulted. Returns where the
+   * body would land and how high it must clear, or null.
+   */
+  vault(p, dx, dz, radius) {
+    const solid = (x, z) => this.near(x, z).find((c) => !c.deck && c.top > p.y + STEP &&
+      (c.r !== undefined ? (x - c.x) ** 2 + (z - c.z) ** 2 < (c.r + radius) ** 2 : Math.abs(x - c.x) < c.hw + radius && Math.abs(z - c.z) < c.hd + radius));
+    let top = 0, d = 0.15;
+    for (; d <= 0.9 && !top; d += 0.15) top = solid(p.x + dx * d, p.z + dz * d)?.top || 0;
+    if (!top) return null;
+    for (; d <= 3.4; d += 0.2) {
+      const x = p.x + dx * d, z = p.z + dz * d, c = solid(x, z);
+      if (c) { top = Math.max(top, c.top); continue; }
+      if (top - p.y > 1.45) return null;
+      const y = this.ground(x, z, p.y);
+      if (y - p.y > STEP || p.y - y > 1.2) return null;
+      return { x, y, z, top: top - p.y };
+    }
+    return null;
+  }
+
   pushOut(p, radius) {
     for (const c of this.near(p.x, p.z)) {
       if (p.y >= c.top - STEP) continue;

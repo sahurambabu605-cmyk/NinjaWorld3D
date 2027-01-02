@@ -33,7 +33,8 @@ The game is landscape only on phones and tablets. Tapping **New Game** or **Cont
 
 | Action | Touch | Keyboard |
 |---|---|---|
-| Move | Left joystick | WASD / arrows |
+| Move (gentle push walks) | Left joystick | WASD / arrows, C toggles walking |
+| Vault a fence or crate | Sprint into it, or Jump beside it | Shift into it, or Space |
 | Look | Drag the screen | Drag with mouse, Q / R |
 | Attack (3-hit combo) | Attack | J |
 | Jump / double jump | Jump | Space |
@@ -62,9 +63,15 @@ The game is landscape only on phones and tablets. Tapping **New Game** or **Cont
 
 All models and textures are generated in code, so there are no asset files to download.
 
+## Movement and camera
+
+Speed builds up and bleeds off, turns widen as you go faster, and reversing at a run means braking first. Long drops end in a roll or a heavy landing. The camera sits over the right shoulder, widens at a sprint and drifts back behind you.
+
 ## Graphics settings
 
-Pause menu → **Graphics quality**. **Auto** starts at a medium level and lowers resolution, then detail, if frames are slow. **Low** turns off shadows and shortens detail distances.
+Pause menu → **Visual style**: **Cinematic** (default: smooth shading, bloom, sun shafts, colour grading; contact shading on High) or **Anime** (hard cel steps and outlines).
+
+Pause menu → **Graphics quality**. **Auto** starts at a medium level and lowers resolution, then detail, if frames are slow. **Low** turns off shadows and cinematic finishing and shortens detail distances.
 
 How some effects are done: ambient occlusion is baked into vertex colours, and water reflects the sky and sun (not the surrounding scenery).
 

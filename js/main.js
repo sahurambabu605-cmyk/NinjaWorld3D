@@ -8,6 +8,7 @@ import { buildScenery } from './world/scenery.js';
 import { Physics } from './world/physics.js';
 import { Sky } from './world/sky.js';
 import { shared } from './world/shaders.js';
+import { Post } from './world/post.js';
 import { createModels, animate } from './entities/models.js';
 import { Player } from './entities/player.js';
 import { Enemies } from './entities/enemies.js';
@@ -26,7 +27,7 @@ export class Game {
   constructor(THREE) {
     this.THREE = THREE;
     this.running = false;
-    this.settings = { music: true, sfx: true, quality: 'auto' };
+    this.settings = { music: true, sfx: true, quality: 'auto', look: 'cinematic' };
     this.sound = new Sound();
 
     this.renderer = new THREE.WebGLRenderer({ antialias: devicePixelRatio < 2.5, powerPreference: 'high-performance' });
@@ -36,10 +37,8 @@ export class Game {
     this.renderer.toneMapping = THREE.NoToneMapping;
     this.renderer.domElement.addEventListener('webglcontextlost', (e) => { e.preventDefault(); this.save(); location.reload(); });
 
-    // Cel shading: a three-step gradient gives the flat anime look.
-    const ramp = new THREE.DataTexture(new Uint8Array([105, 185, 255]), 3, 1, THREE.RedFormat);
-    ramp.minFilter = ramp.magFilter = THREE.NearestFilter;
-    ramp.needsUpdate = true;
+    // Shared toon shading: hard steps for the anime look, a smooth falloff for cinematic.
+    const ramp = (this.ramp = new THREE.DataTexture(new Uint8Array(32), 32, 1, THREE.RedFormat));
     const mats = new Map();
     this.toon = (color, extra) => {
       const key = color + JSON.stringify(extra || {});
@@ -53,6 +52,7 @@ export class Game {
     this.world = this.scenery.root;
     shared.uCenter.value = new THREE.Vector3();
     this.models = createModels(THREE, this.toon);
+    this.post = new Post(THREE, this.renderer);
     this.input = new Input(this.renderer.domElement);
     this.menus = new Menus(this);
     this.cam = new FollowCamera(THREE, this.physics);
@@ -125,6 +125,7 @@ export class Game {
       this.menus.message('Welcome, young ninja', [
         'The Kage is waiting in his office on the ground floor of the great hall, north of where you stand. Follow the yellow dot on the minimap.',
         'Left stick moves. Drag the right side of the screen to look. Tap Attack repeatedly for combos.',
+        'Push the stick gently to walk. Sprint into a fence or crate, or Jump beside it, to vault over.',
         'Hold Block just before a strike lands for a perfect block. Tap Dash to dodge, hold it to sprint. Tap Jump twice to double jump.',
       ], "Let's go");
     };
@@ -158,9 +159,26 @@ export class Game {
     const tier = this.tier;
     this.scale = tier === 'low' ? 0.75 : Math.min(devicePixelRatio || 1, tier === 'high' ? 2 : 1.35);
     this.scenery.setQuality(tier);
-    this.models?.setOutlines(tier !== 'low');
+    this.applyLook(tier);
     if (this.sky) this.setShadows(tier);
     if (this.cam) this.resize();
+  }
+
+  /** 'cinematic' is smooth-shaded with film-style finishing; 'anime' has hard steps and outlines. */
+  applyLook(tier) {
+    const film = (this.cinematic = this.settings.look !== 'anime');
+    const data = this.ramp.image.data;
+    for (let i = 0; i < 32; i++) {
+      const t = i / 31, smooth = Math.min(1, Math.max(0, (t - 0.38) / 0.44));
+      data[i] = film ? 88 + 167 * smooth * smooth * (3 - 2 * smooth) : t < 1 / 3 ? 105 : t < 2 / 3 ? 185 : 255;
+    }
+    this.ramp.needsUpdate = true;
+    this.models.setLook(film);
+    this.models.setOutlines(!film && tier !== 'low');
+    // Low quality skips the finishing pass altogether.
+    this.finish = film && tier !== 'low';
+    if (!this.finish) this.post.dispose();
+    if (this.sky) this.sky.contrast = film;
   }
 
   setShadows(tier) {
@@ -318,7 +336,15 @@ export class Game {
       this.sky.update(dt, this.player.pos);
       this.animateWorld(this.player.pos);
     }
+    this.draw();
+  }
+
+  draw() {
+    if (this.finish) return this.post.render(this.scene, this.cam.camera, this.sky, this.tier);
+    this.renderer.setRenderTarget(null);
     this.renderer.render(this.scene, this.cam.camera);
+    const { calls, triangles } = this.renderer.info.render;
+    return { calls, triangles };
   }
 
   /** On Auto, trades resolution first and then detail when the phone cannot keep up. */

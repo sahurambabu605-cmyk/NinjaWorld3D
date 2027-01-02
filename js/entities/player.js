@@ -3,7 +3,8 @@ import { angleTo, angleDiff, turnTo, dist2d, damp, clamp } from '../core/utils.j
 import { animate } from './models.js';
 import { playerSpec } from '../character/catalog.js';
 
-const WALK = 4, RUN = 7, SPRINT = 11.5, JUMP = 9.5;
+const WALK = 2.6, RUN = 7, SPRINT = 11.5, JUMP = 9.5;
+const ACCEL = 24, BRAKE = 36, VAULT = 0.55;
 const SWING = [0.36, 0.36, 0.52];
 
 export class Player {
@@ -26,6 +27,7 @@ export class Player {
     this.stamina = 100; this.attackT = -1; this.combo = 0; this.comboTimer = 0; this.queued = false;
     this.rollT = -1; this.rollCd = 0; this.blocking = false; this.blockAge = 0; this.hurtT = 0; this.castT = 0;
     this.dead = -1; this.invuln = 1.5; this.auraT = 0; this.auraColor = 0x4fb8ff;
+    this.vel = 0; this.heading = 0; this.push = 0; this.vaulting = null; this.walking = false; this.stagger = 0;
   }
 
   get alive() { return this.dead < 0; }
@@ -39,7 +41,9 @@ export class Player {
     this.auraT = Math.max(0, this.auraT - dt);
     this.rollCd = Math.max(0, this.rollCd - dt);
     this.comboTimer -= dt;
-    if (!this.alive) { this.dead += dt; animate(this.rig, this.pose(), dt); return; }
+    if (!this.alive) { this.dead += dt; this.vaulting = null; this.vel = this.speed = 0; animate(this.rig, this.pose(), dt); return; }
+    if (this.vaulting) return this.updateVault(dt, input);
+    this.stagger = Math.max(0, this.stagger - dt);
 
     this.chakra = Math.min(p.maxChakra, this.chakra + dt * 4);
     const mv = input.move(), mag = Math.hypot(mv.x, mv.y);
@@ -51,6 +55,8 @@ export class Player {
     this.blocking = input.held.has('block') && this.rollT < 0 && this.attackT < 0 && this.grounded;
     this.blockAge = this.blocking ? (wasBlocking ? this.blockAge + dt : 0) : 0;
 
+    if (input.take('walk')) { this.walking = !this.walking; g.toast(this.walking ? 'Walking' : 'Running'); }
+    if (input.held.has('jump') && input.pressed.has('jump') && this.grounded && this.rollT < 0 && this.tryVault(wantYaw ?? this.yaw)) { input.take('jump'); return; }
     if (input.take('jump') && this.rollT < 0 && this.jumps < 2) {
       this.vy = JUMP * (this.grounded ? 1 : 0.88);
       this.jumps = this.grounded ? 1 : 2;
@@ -72,23 +78,53 @@ export class Player {
 
     const sprinting = input.held.has('sprint') && mag > 0.3 && this.stamina > 1 && !this.blocking && this.attackT < 0;
     const wading = this.pos.y < -0.4;
-    let speed = mag < 0.05 ? 0 : sprinting ? SPRINT : mag < 0.6 ? WALK * (mag / 0.6) : RUN;
+    // A light push on the stick walks, a full push jogs.
+    let speed = mag < 0.05 ? 0 : sprinting ? SPRINT : mag < 0.65 || this.walking ? WALK * Math.min(1, mag / 0.5) : RUN;
     if (this.blocking) speed *= 0.3;
     if (this.attackT >= 0) speed *= 0.2;
     if (wading) speed *= 0.55;
     this.stamina = clamp(this.stamina + (sprinting && this.rollT < 0 && g.inCombat ? -16 : 18) * dt, 0, 100);
 
+    if (this.stagger > 0) speed *= 0.35;
+
+    // Momentum: speed builds and bleeds off, and the faster you go the wider you turn.
     let dx = 0, dz = 0;
+    const before = this.vel;
     if (this.rollT >= 0) {
       this.rollT += dt;
+      this.heading = this.yaw;
+      this.vel = RUN;
       dx = Math.sin(this.yaw) * 14 * dt; dz = Math.cos(this.yaw) * 14 * dt;
       if (this.rollT > 0.42) this.rollT = -1;
-    } else if (speed > 0) {
-      dx = (wx / mag) * speed * dt; dz = (wz / mag) * speed * dt;
-      if (this.attackT < 0 && this.castT <= 0) this.yaw = turnTo(this.yaw, wantYaw, 14 * dt);
+    } else {
+      if (wantYaw !== null && speed > 0) {
+        if (this.vel < 0.6) this.heading = this.yaw;
+        const off = Math.abs(angleDiff(this.heading, wantYaw));
+        // Reversing at pace means braking hard first, then pivoting.
+        if (off > 2.3 && this.vel > 4 && this.grounded) speed = 0;
+        else {
+          const turn = this.grounded ? clamp(17 - this.vel * 1.15, 4.5, 16) : 3.5;
+          this.heading = turnTo(this.heading, wantYaw, turn * dt);
+        }
+        if (this.attackT < 0 && this.castT <= 0) this.yaw = turnTo(this.yaw, this.vel < 0.6 ? wantYaw : this.heading, 14 * dt);
+      }
+      const rate = (speed > this.vel ? ACCEL : BRAKE) * (this.grounded ? 1 : 0.35);
+      this.vel += clamp(speed - this.vel, -rate * dt, rate * dt);
+      dx = Math.sin(this.heading) * this.vel * dt; dz = Math.cos(this.heading) * this.vel * dt;
     }
-    this.speed = damp(this.speed, speed, 12, dt);
+    this.push = damp(this.push, clamp((this.vel - before) / Math.max(dt, 0.001), -40, 30), 9, dt);
+    this.speed = damp(this.speed, this.rollT >= 0 ? speed : this.vel, 18, dt);
+    // Sprinting into a fence or crate goes over it.
+    if (sprinting && this.grounded && this.rollT < 0 && this.vel > 8 && this.tryVault(this.heading)) return;
+    const fall = -this.vy, airborne = !this.grounded, ox = this.pos.x, oz = this.pos.z;
     g.physics.move(this, dx, dz, dt);
+    // Running into a wall stops you rather than leaving you sprinting on the spot.
+    if (this.vel > 2 && this.rollT < 0) this.vel = Math.min(this.vel, Math.hypot(this.pos.x - ox, this.pos.z - oz) / Math.max(dt, 0.001) + 2);
+    // A long drop ends in a roll if you are moving, or a heavy landing if not.
+    if (airborne && this.grounded && fall > 17) {
+      g.cam.shake(0.3);
+      if (this.vel > 3) { this.rollT = 0; this.invuln = Math.max(this.invuln, 0.3); } else this.stagger = 0.45;
+    }
     if (this.grounded) this.jumps = 0; else if (this.jumps === 0) this.jumps = 1;
 
     if (this.attackT >= 0) this.updateAttack(dt, wantYaw);
@@ -98,8 +134,34 @@ export class Player {
     this.rig.root.visible = this.invuln <= 0 || this.rollT >= 0 || Math.floor(this.invuln * 12) % 2 === 0;
   }
 
+  tryVault(yaw) {
+    if (this.attackT >= 0 || this.blocking) return false;
+    const dx = Math.sin(yaw), dz = Math.cos(yaw);
+    const to = this.game.physics.vault(this.pos, dx, dz, this.radius);
+    if (!to) return false;
+    this.vaulting = { t: 0, from: this.pos.clone(), to };
+    this.yaw = this.heading = yaw;
+    this.vel = Math.max(this.vel, 5);
+    this.game.sound.play('jump');
+    return true;
+  }
+
+  updateVault(dt, input) {
+    const v = this.vaulting;
+    v.t = Math.min(1, v.t + dt / VAULT);
+    const arc = Math.sin(v.t * Math.PI) * (v.to.top + 0.15);
+    this.pos.set(v.from.x + (v.to.x - v.from.x) * v.t, v.from.y + (v.to.y - v.from.y) * v.t + arc, v.from.z + (v.to.z - v.from.z) * v.t);
+    this.speed = this.vel;
+    input.take('jump'); input.take('attack'); input.take('dodge');
+    this.rig.root.rotation.y = this.yaw;
+    animate(this.rig, this.pose(), dt);
+    this.rig.shadow.position.y = v.from.y - this.pos.y + 0.06;
+    if (v.t >= 1) { this.vaulting = null; this.vy = 0; this.grounded = true; }
+  }
+
   pose() {
     return {
+      push: this.push, vault: this.vaulting ? this.vaulting.t : -1,
       speed: this.speed, grounded: this.grounded, block: this.blocking, dead: this.dead,
       // The three-hit combo reads as slash, punch, kick.
       attack: this.attackT >= 0 ? this.attackT / SWING[this.combo] : -1, style: ['sword', 'punch', 'kick'][this.combo], variant: 0,

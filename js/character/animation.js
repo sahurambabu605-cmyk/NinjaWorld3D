@@ -68,6 +68,13 @@ export function animate(rig, s, dt) {
       set('head', -lean * 0.75);
     }
   }
+  // Weight shifts forward when setting off and back when pulling up.
+  if (s.push && grounded) {
+    const push = clamp(s.push / 30, -1, 1);
+    lean += push * 0.2;
+    p.head[0] -= push * 0.1;
+    if (push < -0.15) { p.legL[0] += push * 0.5; p.shinL[0] -= push * 0.35; p.armL[2] -= push * 0.3; p.armR[2] += push * 0.3; }
+  }
   if (s.stoop) { lean += 0.24; p.head[0] -= 0.18; p.chest[0] += 0.1; p.shinL[0] += 0.08; p.shinR[0] += 0.08; p.legL[0] -= 0.06; p.legR[0] -= 0.06; }
 
   // ---- in the air, then the landing crouch ----
@@ -82,6 +89,13 @@ export function animate(rig, s, dt) {
     rate = 24;
   }
 
+  if (s.vault >= 0) {
+    // One hand down on the obstacle, legs swung up to the side.
+    const k = Math.sin(clamp(s.vault, 0, 1) * Math.PI);
+    set('armL', -0.5 * k, 0, 0.3); set('foreL', -0.25); set('armR', -1.2 * k, 0, -0.8 * k); set('foreR', -0.6);
+    set('legL', -1.5 * k - 0.2, 0, 0.5 * k); set('legR', -1.1 * k, 0, 0.25 * k); set('shinL', 1.4 * k + 0.1); set('shinR', 1.7 * k + 0.1);
+    lean = 0.35 * k; roll = -0.35 * k; hipY = -0.1 * k; curl = 0.3; rate = 22;
+  }
   if (s.sit) {
     hipY = -0.34; hipZ = -0.02; lean = 0.03;
     set('legL', -1.52, 0, 0.05); set('legR', -1.52, 0, -0.05); set('shinL', 1.5); set('shinR', 1.5);

@@ -7,8 +7,11 @@ export class FollowCamera {
     this.camera = new THREE.PerspectiveCamera(60, 1, 0.4, 2200);
     this.physics = physics;
     this.yaw = 0;
-    this.pitch = 0.33;
-    this.dist = 8.5;
+    this.pitch = 0.27;
+    this.dist = 6.4;
+    this.fov = 58;
+    this.side = 0.6;
+    this.bob = 0;
     this.target = new THREE.Vector3();
     this.idle = 0;
     this.ready = false;
@@ -19,7 +22,8 @@ export class FollowCamera {
 
   resize(w, h) {
     this.camera.aspect = w / h;
-    this.camera.fov = w < h ? 72 : 60;
+    this.baseFov = w < h ? 72 : 58;
+    this.camera.fov = this.baseFov;
     this.camera.updateProjectionMatrix();
   }
 
@@ -40,11 +44,11 @@ export class FollowCamera {
   }
 
   clearDistance(t, dx, dy, dz) {
-    for (let d = 0.5; d <= 8.5; d += 0.5) {
+    for (let d = 0.5; d <= 6.5; d += 0.5) {
       const x = t.x + dx * d, y = t.y + dy * d, z = t.z + dz * d;
       if (y < terrainHeight(x, z) + 0.6 || this.physics.blocked(x, y, z, 0.2)) return Math.max(0.8, d - 0.5);
     }
-    return 8.5;
+    return 6.4;
   }
 
   update(dt, player, input) {
@@ -55,11 +59,12 @@ export class FollowCamera {
     input.lookX = input.lookY = 0;
     // Drift back behind the player while running, unless they are steering the view.
     const off = angleDiff(this.yaw, player.yaw);
-    if (this.idle > 1.5 && player.speed > 3 && Math.abs(off) < 2.4) this.yaw += off * Math.min(1, dt * 0.9);
+    if (this.idle > 1.1 && player.speed > 1.5 && Math.abs(off) < 2.4) this.yaw += off * Math.min(1, dt * (0.5 + player.speed * 0.11));
 
     const p = player.pos, t = this.target;
     if (!this.ready) { t.set(p.x, p.y + 1.7, p.z); this.ready = true; }
-    t.set(damp(t.x, p.x, 16, dt), damp(t.y, p.y + 1.7, 10, dt), damp(t.z, p.z, 16, dt));
+    // The view trails slightly behind, which gives movement its weight.
+    t.set(damp(t.x, p.x, 11, dt), damp(t.y, p.y + 1.7, 8, dt), damp(t.z, p.z, 11, dt));
 
     // If a wall or hill is in the way, pull in; if that gets too close, look from higher up.
     const sx = -Math.sin(this.yaw), sz = -Math.cos(this.yaw);
@@ -67,7 +72,7 @@ export class FollowCamera {
     for (pitch of [this.pitch, this.pitch + 0.35, this.pitch + 0.7, 1.54]) {
       pitch = Math.min(pitch, 1.54);
       max = this.clearDistance(t, sx * Math.cos(pitch), Math.sin(pitch), sz * Math.cos(pitch));
-      if (max >= 3.5) break;
+      if (max >= 3) break;
     }
     // Indoors: stay close and level, under the ceiling.
     const indoors = p.x > OFFICE.x0 && p.x < OFFICE.x1 && p.z > OFFICE.z0 - 1 && p.z < OFFICE.z1 && p.y < OFFICE.ceiling;
@@ -79,6 +84,21 @@ export class FollowCamera {
     const x = t.x + dx * this.dist, z = t.z + dz * this.dist;
     this.camera.position.set(x, Math.max(t.y + sp * this.dist, terrainHeight(x, z) + 0.6), z);
     this.camera.lookAt(t);
+    // Shift the view so the ninja stands just left of centre, unless something is in the way.
+    const rx = -Math.cos(this.yaw), rz = Math.sin(this.yaw);
+    const c = this.camera.position;
+    const room = !this.physics.blocked(c.x + rx * 0.9, c.y, c.z + rz * 0.9, 0.2);
+    this.side = damp(this.side, room ? (indoors ? 0.25 : 0.65) : 0, 5, dt);
+    c.x += rx * this.side; c.z += rz * this.side;
+    // A handheld bounce in step with the run, and a wider lens at a sprint.
+    const pace = player.grounded ? clamp((player.speed - 2) / 9, 0, 1) : 0;
+    this.bob += dt * (6 + player.speed * 0.8);
+    c.y += Math.sin(this.bob) * 0.035 * pace;
+    const fov = (this.baseFov || 58) + clamp((player.speed - 7) / 4.5, 0, 1) * 9;
+    if (Math.abs(fov - this.camera.fov) > 0.05) {
+      this.camera.fov = damp(this.camera.fov, fov, 5, dt);
+      this.camera.updateProjectionMatrix();
+    }
     if (this.trauma > 0) {
       // Subtle and short: offset grows with the square of the remaining trauma.
       const k = this.trauma * this.trauma;

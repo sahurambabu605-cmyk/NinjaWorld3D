@@ -19,6 +19,18 @@ export function createModels(THREE, toon) {
   const ramp = new THREE.DataTexture(new Uint8Array([150, 118, 138, 255, 196, 168, 172, 255, 255, 250, 244, 255, 255, 255, 255, 255]), 4, 1, THREE.RGBAFormat);
   ramp.minFilter = ramp.magFilter = THREE.NearestFilter;
   ramp.needsUpdate = true;
+  const stepped = ramp.image.data.slice();
+  /** Swaps between hard anime shading and a smooth, skin-like falloff. */
+  function setLook(film) {
+    const a = film ? [128, 96, 112] : null, data = ramp.image.data;
+    if (!film) data.set(stepped);
+    else for (let i = 0; i < 4; i++) {
+      const k = [0, 0.18, 0.8, 1][i];
+      data.set([a[0] + (255 - a[0]) * k, a[1] + (250 - a[1]) * k, a[2] + (245 - a[2]) * k, 255], i * 4);
+    }
+    ramp.minFilter = ramp.magFilter = film ? THREE.LinearFilter : THREE.NearestFilter;
+    ramp.needsUpdate = true;
+  }
   function material(flash = 0) {
     const m = new THREE.MeshToonMaterial({ map: atlas.texture, vertexColors: true, gradientMap: ramp, side: THREE.DoubleSide, emissive: flash });
     m.onBeforeCompile = (s) => {
@@ -146,5 +158,5 @@ export function createModels(THREE, toon) {
   const setOutlines = (on) => { outlines = on; for (const r of rigs) if (!on) r.ink.visible = false; };
   const release = (rig) => rigs.delete(rig);
 
-  return { character, dummy, lod, restyle, flash, release, setOutlines, atlas };
+  return { setLook, character, dummy, lod, restyle, flash, release, setOutlines, atlas };
 }

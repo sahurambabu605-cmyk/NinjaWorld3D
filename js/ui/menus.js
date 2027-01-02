@@ -159,6 +159,7 @@ export class Menus {
       });
       toggle('Music', 'music', { true: 'On', false: 'Off' });
       toggle('Sound effects', 'sfx', { true: 'On', false: 'Off' });
+      toggle('Visual style', 'look', { cinematic: 'Cinematic', anime: 'Anime' });
       toggle('Graphics quality', 'quality', { auto: 'Auto', low: 'Low', high: 'High' });
       this.row('Your character', 'Wardrobe', () => this.wardrobe());
       this.row('Progress also saves automatically', 'Save now', () => { g.toast(g.save() ? 'Game saved' : 'Could not save: storage is blocked'); this.close(); });

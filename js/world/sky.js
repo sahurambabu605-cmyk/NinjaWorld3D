@@ -133,6 +133,8 @@ export class Sky {
     this.hemi.color.copy(env.skyTop.value).lerp(new this.THREE.Color(0xffffff), 0.55);
     this.sun.intensity = Math.max(0.5, day * 2.5 * (1 - this.gloom * 0.75)) * (1 - dusk * 0.25);
     this.sun.color.copy(env.sunColor.value);
+    // Film lighting: a stronger key light and darker shade.
+    if (this.contrast) { this.sun.intensity *= 1.18; this.hemi.intensity *= 0.86; }
     // Keep the shadow box on the player, snapped to whole texels so edges do not crawl.
     const texel = 84 / this.sun.shadow.mapSize.x;
     const fx = Math.round(focus.x / texel) * texel, fz = Math.round(focus.z / texel) * texel;
