@@ -50,6 +50,10 @@ The game is landscape only on phones and tablets. Tapping **New Game** or **Cont
 - Leafstone Village with timber houses, tiled roofs, market square, gates, palisade and walking townsfolk
 - Landmarks (a five-storey pagoda, a giant tree, the waterfall), two hidden caves and four enemy strongholds
 - Wind in grass and leaves, drifting petals, moving clouds, reflective water, moving sun shadows, dust and footsteps by surface, chakra and impact effects, camera shake
+- Original anime characters with painted faces, layered hair, fingers, cloth folds and cel shading. Every villager has their own look: the Kage, shopkeepers, children, elders, academy students and their teacher, gate guards, medics and village ninja
+- The Kage's office on the ground floor of the great hall
+- Seven kinds of enemy, including the boss and an optional legendary fight near the great tree
+- A wardrobe (pause menu or inventory) for your hairstyle and clothing colours
 - Six main quests ending in a boss fight, plus three side quests
 - Five abilities; shadow clone and lightning are unlocked by quests
 - Levels, coins, a shop, inventory, pickups and treasure chests
@@ -72,6 +76,7 @@ js/boot.js, main.js    loading and game loop
 js/core/               input, audio, saving, maths
 js/world/              terrain, vegetation, buildings, water, sky, physics
 vendor/                Three.js r160 (MIT licence)
+js/character/          body, face, hair, animation, and the list of who looks like what (catalog.js)
 js/entities/           models, player, enemies, NPCs, effects, camera
 js/game/               quest data and progression
 js/ui/                 HUD, minimap, menus
@@ -85,6 +90,8 @@ With Node, Playwright and Chrome installed:
 ```bash
 node tests/run.mjs [screenshot-folder]     # gameplay, saves, touch, landscape layout
 node tests/look.mjs <screenshot-folder>    # views around the world, with draw-call counts
+node tests/gallery.mjs <screenshot-folder> # every character and pose, side by side
+node tests/ingame.mjs <screenshot-folder>  # characters inside the running game
 ```
 
 They run in headless desktop Chrome with software graphics. They do **not** measure frame rate on a real phone.

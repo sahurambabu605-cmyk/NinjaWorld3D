@@ -8,7 +8,7 @@ import { buildScenery } from './world/scenery.js';
 import { Physics } from './world/physics.js';
 import { Sky } from './world/sky.js';
 import { shared } from './world/shaders.js';
-import { createModels } from './entities/models.js';
+import { createModels, animate } from './entities/models.js';
 import { Player } from './entities/player.js';
 import { Enemies } from './entities/enemies.js';
 import { Npcs } from './entities/npcs.js';
@@ -123,7 +123,7 @@ export class Game {
       this.newSession(null);
       this.start();
       this.menus.message('Welcome, young ninja', [
-        'Elder Hoshi is waiting at the great hall, north of where you stand. Follow the yellow dot on the minimap.',
+        'The Kage is waiting in his office on the ground floor of the great hall, north of where you stand. Follow the yellow dot on the minimap.',
         'Left stick moves. Drag the right side of the screen to look. Tap Attack repeatedly for combos.',
         'Hold Block just before a strike lands for a perfect block. Tap Dash to dodge, hold it to sprint. Tap Jump twice to double jump.',
       ], "Let's go");
@@ -237,7 +237,7 @@ export class Game {
     if (input.take('pause')) { if (this.menus.open) this.menus.close(); else this.menus.pause(); }
     if (input.take('bag')) this.menus.bag();
     if (input.take('map')) this.menus.map();
-    if (this.menus.open) return;
+    if (this.menus.open) { this.converse(dt); return; }
     if (this.respawnPending) this.respawn();
     if (input.take('talk')) this.talk();
 
@@ -263,6 +263,28 @@ export class Game {
     input.pressed.clear();
     this.autosave += dt;
     if (this.autosave > 15) { this.autosave = 0; if (pl.alive) this.save(); }
+  }
+
+  /** The game is paused behind a panel, but the people on screen keep moving. */
+  converse(dt) {
+    const pl = this.player, npc = this.menus.actor, kind = this.menus.kind;
+    if (kind === 'talk' && npc) {
+      this.time += dt;
+      const toPlayer = Math.atan2(pl.pos.x - npc.pos.x, pl.pos.z - npc.pos.z);
+      this.npcs.talk(npc, dt, toPlayer);
+      this.models.lod(npc.rig, 3);
+      animate(pl.rig, { speed: 0, grounded: true, attack: -1, roll: -1, dead: -1 }, dt);
+      pl.rig.root.visible = false; // out of the shot while they speak
+      this.cam.portrait(dt, npc.pos, npc.rig.root.rotation.y, (npc.def.sit ? 1.45 : 1.72) * npc.rig.scale, npc.def.sit ? 3 : 2.5);
+      this.animateWorld(npc.pos);
+    } else if (kind === 'wardrobe') {
+      this.time += dt;
+      this.models.lod(pl.rig, 3);
+      animate(pl.rig, { speed: 0, grounded: true, attack: -1, roll: -1, dead: -1 }, dt);
+      pl.rig.root.visible = true;
+      this.cam.portrait(dt, pl.pos, pl.yaw, 1.2, 3.4, 0.75);
+      this.animateWorld(pl.pos);
+    }
   }
 
   animateWorld(focus) {

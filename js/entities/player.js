@@ -1,6 +1,7 @@
 import { ABILITIES, ITEMS } from '../game/data.js';
 import { angleTo, angleDiff, turnTo, dist2d, damp, clamp } from '../core/utils.js';
 import { animate } from './models.js';
+import { playerSpec } from '../character/catalog.js';
 
 const WALK = 4, RUN = 7, SPRINT = 11.5, JUMP = 9.5;
 const SWING = [0.36, 0.36, 0.52];
@@ -8,7 +9,7 @@ const SWING = [0.36, 0.36, 0.52];
 export class Player {
   constructor(game) {
     this.game = game;
-    this.rig = game.models.ninja({ suit: 0xff8a1f, hair: 0x2b1f4a, band: 0x2455c9 });
+    this.rig = game.models.character(playerSpec(game.settings.appearance));
     game.scene.add(this.rig.root);
     this.pos = this.rig.root.position;
     this.radius = 0.45;
@@ -100,7 +101,8 @@ export class Player {
   pose() {
     return {
       speed: this.speed, grounded: this.grounded, block: this.blocking, dead: this.dead,
-      attack: this.attackT >= 0 ? this.attackT / SWING[this.combo] : -1, combo: this.combo,
+      // The three-hit combo reads as slash, punch, kick.
+      attack: this.attackT >= 0 ? this.attackT / SWING[this.combo] : -1, style: ['sword', 'punch', 'kick'][this.combo], variant: 0,
       roll: this.rollT >= 0 ? this.rollT / 0.42 : -1, cast: this.castT > 0, hurt: this.hurtT > 0, windup: false,
     };
   }

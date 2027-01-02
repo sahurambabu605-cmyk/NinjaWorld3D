@@ -54,6 +54,8 @@ export function roadDist(x, z) {
 }
 
 export const HALL = { x: 0, z: 104 };
+// The Kage's office takes up the middle of the hall's ground floor.
+export const OFFICE = { x0: -7, x1: 7, z0: 98, z1: 110, floor: 3.8, ceiling: 8.1 };
 export const NPC_SPOTS = [[14, 6], [-16, 20], [30, -20], [-26, -12]];
 
 /** Village houses, placed once along a grid so they never block streets or each other. */

@@ -74,8 +74,9 @@ export class Physics {
       p.x = clamp(p.x + dx / steps, -HALF + 4, HALF - 4);
       p.z = clamp(p.z + dz / steps, -HALF + 4, HALF - 4);
       this.pushOut(p, body.radius);
-      // Cliffs: refuse to walk up anything steeper than about 52 degrees.
-      const rise = this.ground(p.x, p.z, p.y) - Math.max(p.y, terrainHeight(ox, oz));
+      // Cliffs: refuse to walk up ground steeper than about 52 degrees. Built
+      // steps are not cliffs, so only the terrain is measured here.
+      const rise = terrainHeight(p.x, p.z) - Math.max(p.y, terrainHeight(ox, oz));
       const run = Math.hypot(p.x - ox, p.z - oz);
       if (rise > 0.02 && rise > run * 1.3) { p.x = ox; p.z = oz; }
     }

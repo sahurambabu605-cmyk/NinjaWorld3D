@@ -66,7 +66,7 @@ export class Minimap {
       this.dot(ctx, n.pos.x, n.pos.z, mark ? '#ffe13c' : '#ffffff', (mark ? 4 : 2) * u);
     }
     for (const e of g.enemies.list)
-      if (e.alive && e.type !== 'dummy') this.dot(ctx, e.pos.x, e.pos.z, '#ff2d2d', (e.type === 'boss' ? 5 : 2.5) * u);
+      if (e.alive && e.type !== 'dummy') this.dot(ctx, e.pos.x, e.pos.z, '#ff2d2d', (e.def.elite ? 5 : 2.5) * u);
     // Objective marker, clamped to the edge of the minimap.
     const active = Object.keys(p.quests).find((id) => p.quests[id].state === 'active' && QUESTS[id].marker);
     if (active) {

@@ -78,6 +78,9 @@ h1 b{color:#ffd86b}
 .item{display:flex;justify-content:space-between;align-items:center;gap:8px;border-bottom:1px solid #fff2;padding:6px 0}
 .card button{touch-action:manipulation}
 #bigmap{width:min(100%,64vh);display:block;margin:auto;border-radius:8px}
+/* Dialogue and wardrobe: a side sheet that leaves the character visible. */
+#panel.docked{background:none;align-items:flex-end;pointer-events:none}
+#panel.docked .card{pointer-events:auto;width:min(420px,50vw);background:#241a45ee}
 /* Touch devices held upright are asked to turn; the game pauses underneath. */
 #rotate{display:none;z-index:20;background:#1b1430}
 #rotate .phone{font-size:64px;animation:turn 2s ease-in-out infinite}

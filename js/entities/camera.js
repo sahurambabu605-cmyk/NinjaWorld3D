@@ -1,5 +1,6 @@
 import { clamp, damp, angleDiff } from '../core/utils.js';
 import { terrainHeight } from '../world/terrain.js';
+import { OFFICE } from '../world/layout.js';
 
 export class FollowCamera {
   constructor(THREE, physics) {
@@ -20,6 +21,22 @@ export class FollowCamera {
     this.camera.aspect = w / h;
     this.camera.fov = w < h ? 72 : 60;
     this.camera.updateProjectionMatrix();
+  }
+
+  /**
+   * Frames a character for dialogue, from in front and slightly above, shifted
+   * so that they stand in the part of the screen the panel leaves free.
+   */
+  portrait(dt, who, yaw, height, dist = 2.6, side = 0.62) {
+    const fx = Math.sin(yaw), fz = Math.cos(yaw), rx = -Math.cos(yaw), rz = Math.sin(yaw);
+    const y = who.y + height;
+    const k = 1 - Math.exp(-7 * dt);
+    const c = this.camera.position;
+    c.x += (who.x + fx * dist - rx * side * 0.35 - c.x) * k;
+    c.y += (y + 0.18 - c.y) * k;
+    c.z += (who.z + fz * dist - rz * side * 0.35 - c.z) * k;
+    this.target.set(damp(this.target.x, who.x - rx * side, 7, dt), damp(this.target.y, y, 7, dt), damp(this.target.z, who.z - rz * side, 7, dt));
+    this.camera.lookAt(this.target);
   }
 
   clearDistance(t, dx, dy, dz) {
@@ -52,6 +69,9 @@ export class FollowCamera {
       max = this.clearDistance(t, sx * Math.cos(pitch), Math.sin(pitch), sz * Math.cos(pitch));
       if (max >= 3.5) break;
     }
+    // Indoors: stay close and level, under the ceiling.
+    const indoors = p.x > OFFICE.x0 && p.x < OFFICE.x1 && p.z > OFFICE.z0 - 1 && p.z < OFFICE.z1 && p.y < OFFICE.ceiling;
+    if (indoors) { pitch = Math.min(this.pitch, 0.34); max = Math.min(max, 4.4); }
     this.lift = damp(this.lift || 0, pitch - this.pitch, 8, dt);
     const tilt = this.pitch + this.lift, cp = Math.cos(tilt), sp = Math.sin(tilt);
     const dx = sx * cp, dz = sz * cp;

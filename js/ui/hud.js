@@ -109,34 +109,34 @@ export class Hud {
       b.children[1].style.height = (100 * (pl.cooldowns[a.id] || 0)) / a.cd + '%';
     });
 
-    const talk = g.npcs.nearest(pl.pos);
+    const talk = g.menus.open ? null : g.npcs.nearest(pl.pos);
     const btn = $('btnTalk');
     btn.classList.toggle('hidden', !talk || !pl.alive);
     if (talk) this.set('btnTalk', 'textContent', `💬 Talk to ${talk.def.name}`);
 
     for (const e of g.enemies.list) {
       const d = dist2d(e.pos.x, e.pos.z, pl.pos.x, pl.pos.z);
-      const show = e.alive && d < 30 && e.type !== 'boss';
+      const show = e.alive && d < 30 && !e.def.elite;
       if (!show) { const el = this.bars.get(e); if (el) el.style.display = 'none'; continue; }
       const el = this.bar(e, 'enemybar', `<b></b><i></i>`);
       const alert = e.state === 'windup' ? '❗' : e.state === 'stunned' ? '💫' : '';
       if (el.firstChild.textContent !== alert) el.firstChild.textContent = alert;
       el.lastChild.style.width = (100 * e.hp) / e.maxHp + '%';
-      this.place(el, this.project(e.pos.x, e.pos.y + 2.35 * (e.def.scale || 1), e.pos.z));
+      this.place(el, this.project(e.pos.x, e.pos.y + 2.45 * e.rig.scale, e.pos.z));
     }
     for (const n of g.npcs.list) {
       const el = this.bar(n, 'tag', '');
-      if (dist2d(n.pos.x, n.pos.z, pl.pos.x, pl.pos.z) > 22) { el.style.display = 'none'; continue; }
+      // Quest givers are named from further off than passers-by.
+      if (dist2d(n.pos.x, n.pos.z, pl.pos.x, pl.pos.z) > (p.questFor(n.def.id) ? 22 : 13)) { el.style.display = 'none'; continue; }
       const id = p.questFor(n.def.id), state = id && p.quests[id]?.state;
       const text = (id ? (state === 'ready' ? '❓ ' : state ? '' : '❗ ') : '') + n.def.name;
       if (el.textContent !== text) el.textContent = text;
-      this.place(el, this.project(n.pos.x, n.pos.y + (n.def.small ? 1.9 : 2.35), n.pos.z));
+      this.place(el, this.project(n.pos.x, n.pos.y + (n.def.sit ? 2.05 : 2.4) * n.rig.scale, n.pos.z));
     }
 
-    const boss = g.enemies.boss;
-    const near = boss.alive && dist2d(boss.pos.x, boss.pos.z, pl.pos.x, pl.pos.z) < 35;
-    $('bossBar').classList.toggle('hidden', !near);
-    if (near) {
+    const boss = [g.enemies.boss, g.enemies.legend].find((e) => e.alive && dist2d(e.pos.x, e.pos.z, pl.pos.x, pl.pos.z) < 35);
+    $('bossBar').classList.toggle('hidden', !boss);
+    if (boss) {
       $('bossBar').firstElementChild.textContent = boss.def.name;
       $('bossBar').querySelector('i').style.width = (100 * boss.hp) / boss.maxHp + '%';
     }

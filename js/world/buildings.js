@@ -157,16 +157,60 @@ export function buildStructures(THREE, geom, textures, physics) {
     const { x, z } = HALL, y = VILLAGE.h;
     box('stone', 0xb5ada0, x, y + 0.4, z, 28, 0.8, 18);
     for (let i = 0; i < 3; i++) box('stone', 0xc2baad, x, y + 0.12 + i * 0.13, z - 10.4 + i * 0.5, 8, 0.25 + i * 0.26, 1);
-    storey(x, y + 0.8, z, 22, 12, 4.4, 0xfdf0d6, -1, true);
+    office(x, y + 0.8, z);
     for (let i = -5; i <= 5; i += 2) post('wood', 0xb3362f, x + i * 2.3, y + 3, z - 7.6, 0.34, 4.6);
     roof(0xb3362f, x, y + 5.3, z, 29, 19, 2.4, 13);
     storey(x, y + 6.9, z, 15, 8, 3.6, 0xfdf0d6, -1, false);
     roof(0xb3362f, x, y + 10.5, z, 20, 13, 3.4, 8);
     box('roof', 0xe8c25a, x, y + 14.4, z, 0.5, 0.9, 0.5);
     for (const s of [-1, 1]) { card(2, x + s * 13, y + 5, z - 9, 2, 4.6, Math.PI, 'cloth', { wind: (h) => 1 - h }); post('wood', DARK, x + s * 13, y + 4, z - 9.2, 0.18, 7.6); }
-    physics.addBox(x, z, 11.2, 6.2, y + 13);
+    // Steps up to the office.
+    physics.addBox(x, z - 10.4, 4, 0.5, y + 0.27, true);
+    physics.addBox(x, z - 9.8, 4, 0.5, y + 0.54, true);
     for (const s of [-1, 1]) physics.addCircle(x + s * 13, z - 9.2, 0.4, y + 8);
     physics.addBox(x, z, 14, 9, y + 0.8, true);
+  }
+
+  // ---- the Kage's office ----
+  function office(x, y, z) {
+    const H = 4.4;
+    // Two closed wings either side, and a wall behind the desk.
+    for (const s of [-1, 1]) {
+      storey(x + s * 9, y, z, 4, 12, H, 0xfdf0d6, -1, false);
+      physics.addBox(x + s * 9.1, z, 2.2, 6.2, y + 13);
+    }
+    box('plaster', 0xf2e2c2, x, y + H / 2, z + 5.9, 14, H, 0.3, { ao: 0.25 });
+    physics.addBox(x, z + 6, 7, 0.35, y + 13);
+    box('wood', DARK, x, y + H - 0.15, z - 5.9, 14.4, 0.4, 0.45); // lintel over the open front
+    for (const s of [-1, 1]) for (const px of [3.6, 7]) {
+      post('wood', 0xb3362f, x + s * px, y + H / 2, z - 5.9, 0.22, H);
+      physics.addCircle(x + s * px, z - 5.9, 0.25, y + H);
+    }
+    // Floor boards, ceiling beams and a rug.
+    box('wood', 0xc99a68, x, y + 0.03, z, 13.9, 0.08, 11.8);
+    box('detail', 0x9a2a2a, x, y + 0.08, z - 1.6, 4.4, 0.04, 6.4, { rect: [0.99, 0.5, 0.995, 0.55] });
+    for (let i = -2; i <= 2; i++) box('wood', DARK, x + i * 2.8, y + H - 0.06, z, 0.24, 0.22, 11.8);
+    // Desk with scrolls, and the Kage's chair.
+    box('wood', 0x8a4e2c, x, y + 0.86, z + 1.05, 3.4, 0.14, 1.15);
+    box('wood', 0x6e3c22, x, y + 0.44, z + 0.72, 3.1, 0.74, 0.14);
+    for (const s of [-1.55, 1.55]) box('wood', 0x6e3c22, x + s, y + 0.44, z + 1.1, 0.14, 0.76, 0.95);
+    for (const [dx, dz, r] of [[-1.1, 0.9, 0.3], [-0.85, 1.2, -0.4], [1.15, 1.05, 0.9]]) batch('plaster', x, z).add(cyl(1, 1, 8), 0xf4e8c4, { x: x + dx, y: y + 1.02, z: z + dz, sx: 0.09, sy: 0.62, sz: 0.09, rz: Math.PI / 2, ry: r });
+    box('plaster', 0xfaf6ea, x + 0.35, y + 0.94, z + 0.95, 0.6, 0.02, 0.45);
+    physics.addBox(x, z + 1.05, 1.75, 0.62, y + 0.93);
+    box('wood', 0x7a2a22, x, y + 0.55, z + 2.35, 1.1, 0.14, 0.8);
+    box('wood', 0x7a2a22, x, y + 1.35, z + 2.8, 1.25, 1.65, 0.14);
+    for (const s of [-0.5, 0.5]) box('wood', DARK, x + s, y + 0.25, z + 2.35, 0.12, 0.5, 0.7);
+    // Banners, shelves of scrolls and lamps.
+    card(2, x, y + 2.75, z + 5.72, 1.9, 2.8, Math.PI);
+    for (const s of [-1, 1]) {
+      card(1, x + s * 2.6, y + 2.5, z + 5.72, 2.2, 1.9, Math.PI);
+      for (let level = 0; level < 3; level++) {
+        box('wood', DARK, x + s * 5.4, y + 0.7 + level * 0.9, z + 5.45, 2.4, 0.1, 0.6);
+        for (let i = 0; i < 8; i++) batch('plaster', x, z).add(cyl(1, 1, 7), [0xf4e8c4, 0xb3362f, 0x3d7394][(i + level) % 3], { x: x + s * 5.4 - 0.95 + i * 0.27, y: y + 0.87 + level * 0.9, z: z + 5.45, sx: 0.11, sy: 0.5, sz: 0.11, rx: Math.PI / 2 });
+      }
+      physics.addBox(x + s * 5.4, z + 5.45, 1.25, 0.35, y + 3.4);
+      glow(x + s * 6.4, y + 2.9, z - 2, 0.3, 0.55, 0.3);
+    }
   }
 
   // ---- village square, gates, walls, street furniture ----

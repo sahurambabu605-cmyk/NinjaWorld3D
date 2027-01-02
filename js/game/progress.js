@@ -13,6 +13,7 @@ export class Progress {
     this.collected = [];       // ids of one-time pickups
     this.visited = [];         // discovered caves
     this.bossDead = false;
+    this.legendDead = false;
   }
 
   get maxHp() { return 100 + (this.level - 1) * 15; }
@@ -124,7 +125,7 @@ export class Progress {
   tracker() {
     const open = Object.keys(this.quests).filter((id) => this.quests[id].state !== 'done');
     open.sort((a, b) => (QUESTS[a].main ? 0 : 1) - (QUESTS[b].main ? 0 : 1));
-    if (!open.length) return this.quests.m6 ? 'The village is safe. Explore freely!' : 'Speak with Elder Hoshi (yellow ! on the map)';
+    if (!open.length) return this.quests.m6 ? 'The village is safe. Explore freely!' : 'Visit the Kage in the great hall (yellow ! on the map)';
     return open.slice(0, 2).map((id) => {
       const q = this.quests[id], d = QUESTS[id];
       return `${d.title}: ${q.state === 'ready' ? 'return to giver ✔' : q.count + '/' + d.need}`;
@@ -132,8 +133,8 @@ export class Progress {
   }
 
   serialize() {
-    const { coins, xp, level, items, quests, unlocked, collected, visited, bossDead } = this;
-    return { coins, xp, level, items, quests, unlocked, collected, visited, bossDead };
+    const { coins, xp, level, items, quests, unlocked, collected, visited, bossDead, legendDead } = this;
+    return { coins, xp, level, items, quests, unlocked, collected, visited, bossDead, legendDead };
   }
   restore(d) {
     for (const k of ['coins', 'xp', 'level']) if (Number.isFinite(d[k])) this[k] = d[k];
@@ -141,5 +142,6 @@ export class Progress {
     for (const [id, q] of Object.entries(d.quests || {})) if (QUESTS[id]) this.quests[id] = q;
     for (const k of ['unlocked', 'collected', 'visited']) if (Array.isArray(d[k])) this[k] = d[k];
     this.bossDead = !!d.bossDead;
+    this.legendDead = !!d.legendDead;
   }
 }

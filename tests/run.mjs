@@ -63,12 +63,35 @@ r = await ev(async () => {
 });
 check('player can cross the river on the bridge', r.x - r.start > 80 && r.low > 0.8, JSON.stringify(r));
 
-r = await ev(() => { const g = window.game; const e = g.npcs.list.find((n) => n.def.id === 'elder'); put(e.pos.x, e.pos.z - 2); sim(0.2); g.hud.update(); return !document.getElementById('btnTalk').classList.contains('hidden'); });
+// Walk from the road up the steps and into the Kage's office.
+r = await ev(() => {
+  const g = window.game; put(0, 88); g.cam.yaw = 0;
+  g.input.keys.add('KeyW'); sim(4); g.input.reset(); g.hud.update(); g.cam.update(1, g.player, g.input);
+  const p = g.player.pos;
+  return { x: p.x, y: p.y, z: p.z, camY: g.cam.camera.position.y, prompt: !document.getElementById('btnTalk').classList.contains('hidden'), near: g.npcs.nearest(p)?.def.id };
+});
+check('player can walk up into the Kage office', r.y > 3.7 && r.z > 101 && r.camY < 8.2, JSON.stringify(r));
+r = r.prompt && r.near === 'elder';
 check('talk prompt appears next to an NPC', r);
 await ev(() => window.game.talk());
 await shot(page, '3-dialogue');
 await page.click('#panelBody button:has-text("Accept")');
 check('first quest accepted', await ev(() => window.game.progress.quests.m1?.state === 'active'));
+
+// Characters: everyone is modelled, no two villagers share a look, and the wardrobe works.
+r = await ev(() => {
+  const g = window.game;
+  const people = g.npcs.list, looks = new Set(people.map((n) => JSON.stringify(n.look)));
+  const meshes = [g.player.rig, ...people.map((n) => n.rig), ...g.enemies.list.filter((e) => e.type !== 'dummy').map((e) => e.rig)];
+  const bad = meshes.filter((m) => { const a = m.mesh.geometry.attributes; return !a.position.count || a.position.array.some((v) => !Number.isFinite(v)) || m.bones.hips.position.toArray().some((v) => !Number.isFinite(v)); }).length;
+  g.menus.wardrobe();
+  const before = g.player.rig.mesh.geometry;
+  [...document.querySelectorAll('#panelBody button')][0].click();
+  const changed = g.player.rig.mesh.geometry !== before, saved = JSON.parse(localStorage.getItem(Object.keys(localStorage).find((k) => /ninja/i.test(k)))).settings.appearance;
+  g.menus.close();
+  return { people: people.length, unique: looks.size, enemies: [...new Set(g.enemies.list.map((e) => e.type))].length, bad, changed, saved };
+});
+check('characters are distinct, well formed and customisable', r.unique === r.people && r.enemies === 8 && !r.bad && r.changed && r.saved.hairStyle === 1, JSON.stringify(r));
 
 r = await ev(() => {
   const g = window.game;

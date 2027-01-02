@@ -138,7 +138,8 @@ export class Effects {
 
   spawnClone(pos, yaw, damage) {
     this.removeClone();
-    const rig = this.game.models.ninja({ suit: 0xffb066, hair: 0x6c5aa8, band: 0x2455c9 });
+    const rig = this.game.models.character(this.game.player.rig.spec);
+    this.game.models.lod(rig, 5);
     this.game.scene.add(rig.root);
     rig.root.position.set(pos.x + Math.cos(yaw) * 1.4, pos.y, pos.z - Math.sin(yaw) * 1.4);
     this.clone = { rig, pos: rig.root.position, yaw, damage: () => 'missed', hit: damage * 0.7, life: 12, cool: 0, swing: -1, vy: 0, grounded: true, radius: 0.4 };
@@ -148,6 +149,7 @@ export class Effects {
     if (!this.clone) return;
     this.ring(this.clone.pos, 1.5, 0xffffff);
     this.game.scene.remove(this.clone.rig.root);
+    this.game.models.release(this.clone.rig);
     this.clone = null;
   }
 
@@ -164,7 +166,7 @@ export class Effects {
     if (foe && d < 2.6 && c.cool <= 0) { c.cool = 0.8; c.swing = 0; foe.damage(c.hit, c.pos, 2); }
     if (c.swing >= 0) { c.swing += dt / 0.35; if (c.swing > 1) c.swing = -1; }
     c.rig.root.rotation.y = c.yaw;
-    animate(c.rig, { speed, grounded: c.grounded, attack: c.swing, combo: 0, roll: -1, dead: -1 }, dt);
+    animate(c.rig, { speed, grounded: c.grounded, attack: c.swing, style: 'sword', variant: 0, roll: -1, dead: -1, armed: true }, dt);
   }
 
   update(dt, time) {

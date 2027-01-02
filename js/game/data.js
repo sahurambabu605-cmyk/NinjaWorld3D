@@ -1,4 +1,4 @@
-import { CAMPS, CAVES, TRAINING } from '../world/layout.js';
+import { CAMPS, CAVES, TRAINING, HALL } from '../world/layout.js';
 
 export const ITEMS = {
   potion:   { name: 'Health Potion', icon: '🧪', price: 25, use: 'hp',     desc: 'Restores 60 health' },
@@ -53,22 +53,40 @@ export const QUESTS = {
         reward: { coins: 130, xp: 120, items: { pill: 3 } } },
 };
 
+// look: key into the character catalogue. act: 'train' practises, 'chat' gestures, 'sit' stays seated.
 export const NPCS = [
-  { id: 'elder',    name: 'Elder Hoshi',   x: 0,    z: 88,   color: 0xe8e4da, hair: 0xdddddd, line: 'The village rests easier with you here.' },
-  { id: 'merchant', name: 'Merchant Kiko', x: 13.5, z: 9,    color: 0x2e9e8f, hair: 0x7a3b22, line: 'Fresh stock, fair prices!', shop: true },
-  { id: 'healer',   name: 'Healer Mika',   x: -13,  z: 18,   color: 0xf29ac0, hair: 0x3a2a55, line: 'Rest a moment. You look tired.', heal: true },
-  { id: 'smith',    name: 'Smith Goro',    x: 19,   z: -17,  color: 0x8a4b2a, hair: 0x222222, line: 'A dull blade is a dead ninja.' },
-  { id: 'scout',    name: 'Scout Ren',     x: -6,   z: -120, color: 0x4b7a3a, hair: 0xc98a2b, line: 'Watch the hills at night.' },
-  { id: 'kid',      name: 'Sora',          x: -8,   z: 2,    color: 0xf5a623, hair: 0xf2d14a, line: 'I will be the best ninja ever!', wander: 9, small: true },
-  { id: 'farmer',   name: 'Farmer Taro',   x: 40,   z: -2,   color: 0x6a7fb5, hair: 0x443322, line: 'Rain is good for the rice.', wander: 8 },
-  { id: 'aunt',     name: 'Auntie Yui',    x: -34,  z: -3,   color: 0x9b5fb8, hair: 0x2a1a1a, line: 'Save often, dear. Your progress matters.', wander: 7 },
-  { id: 'guard',    name: 'Guard Jiro',    x: 7,    z: -122, color: 0x35507a, hair: 0x111111, line: 'The western road crosses the river to a bandit camp.' },
-  // Townsfolk who walk the streets.
-  ...[['Hana', 2, 34, 'The cherry blossoms are early this year.'], ['Old Ume', -2, -34, 'My knees say rain is coming.'],
-    ['Daichi', 55, -6, 'Have you seen the great tree to the south-west?'], ['Rin', -55, -6, 'The pagoda bell rang at dawn.'],
+  { id: 'elder',    name: 'Lord Hoshi, the Kage', x: HALL.x, z: HALL.z + 2.2, sit: true, line: 'Every roof you see is a family. Remember that when you draw your blade.' },
+  { id: 'merchant', name: 'Merchant Kiko', x: 13.5, z: 9,    line: 'Fresh stock, fair prices!', shop: true },
+  { id: 'healer',   name: 'Healer Mika',   x: -13,  z: 18,   line: 'Rest a moment. You look tired.', heal: true },
+  { id: 'smith',    name: 'Smith Goro',    x: 19,   z: -17,  line: 'A dull blade is a dead ninja.' },
+  { id: 'scout',    name: 'Scout Ren',     x: -6,   z: -120, line: 'Watch the hills at night.' },
+  { id: 'kid',      name: 'Sora',          x: -8,   z: 2,    line: 'I will be the best ninja ever!', wander: 9, pace: 3.6 },
+  { id: 'farmer',   name: 'Farmer Taro',   x: 40,   z: -2,   line: 'Rain is good for the rice.', wander: 8 },
+  { id: 'aunt',     name: 'Auntie Yui',    x: -34,  z: -3,   line: 'Save often, dear. Your progress matters.', wander: 7 },
+  { id: 'guard',    name: 'Guard Jiro',    x: 7,    z: -122, line: 'The western road crosses the river to a bandit camp.' },
+
+  // Townsfolk
+  ...[['Hana', 2, 34, 'The cherry blossoms are early this year.'], ['Old Ume', -2, -34, 'My knees say rain is coming.', 0.9],
+    ['Daichi', 55, -6, 'Have you seen the great tree to the south-west? Something pale guards it.'], ['Rin', -55, -6, 'The pagoda bell rang at dawn.'],
     ['Kenta', 0, 60, 'One day I will see the northern waterfall.'], ['Nao', 0, -66, 'Fresh bread! Well, nearly.'],
     ['Shiro', 78, 0, 'The night watch is long.'], ['Emi', -78, 0, 'Stay on the roads after dark.'],
-    ['Botan', 24, 5, 'Best market in the land.'], ['Kiri', -24, 12, 'I lost a coin somewhere on the road.']]
-    .map(([name, x, z, line], i) => ({ id: 'town' + i, name, x, z, line, wander: 11, small: i % 5 === 3,
-      color: [0x7d8fc4, 0xc4767d, 0x6fa378, 0xb99a5a, 0x8b74ad][i % 5], hair: [0x2a1a1a, 0x8a8a90, 0x5a3a22, 0x1d1d2a][i % 4] })),
+    ['Botan', 24, 5, 'Best market in the land.'], ['Kiri', -24, 12, 'I lost a coin somewhere on the road.', 3.4]]
+    .map(([name, x, z, line, pace]) => ({ id: name, look: name, name, x, z, line, wander: 11, pace })),
+  { id: 'gate', look: 'Gate', name: 'Gate Guard Sumi', x: -7, z: 123, line: 'Nothing passes this gate unseen.' },
+
+  // The ninja academy, beside the training yard
+  { id: 'teacher', look: 'Teacher', name: 'Sensei Iwao', x: -44, z: -36, act: 'chat', line: 'Breathe out as you strike. Again.' },
+  { id: 'yuta', look: 'Yuta', name: 'Student Yuta', x: -48, z: -32, act: 'train', style: 'punch', line: 'One hundred punches before lunch!' },
+  { id: 'mei',  look: 'Mei',  name: 'Student Mei',  x: -44, z: -30, act: 'train', style: 'kick', line: 'My kick is the best in class.' },
+  { id: 'taku', look: 'Taku', name: 'Student Taku', x: -40, z: -31, act: 'train', style: 'punch', line: 'Sensei, my arms are tired...' },
+
+  // Ninja of the village
+  { id: 'beginner', look: 'Beginner', name: 'Genji, new recruit', x: -60, z: -34, act: 'train', style: 'throw', line: 'I finally got my headband!' },
+  { id: 'advanced', look: 'Advanced', name: 'Kaede, field ninja', x: 30, z: -6, wander: 10, line: 'Twin blades: one to guard, one to answer.' },
+  { id: 'elite', look: 'Elite', name: 'Captain Renjiro', x: 7, z: 88, line: 'The Kage is inside. Mind your manners.' },
+  { id: 'masked', look: 'Masked', name: 'Masked Guard', x: -7, z: 95.5, line: '...' },
+  { id: 'sword', look: 'Sword', name: 'Blade Master Tsuki', x: -58, z: -52, act: 'train', style: 'sword', line: 'A sword is drawn once. Make it count.' },
+  { id: 'medic', look: 'Medic', name: 'Field Medic Sen', x: -18, z: 24, act: 'chat', line: 'Potions are cheaper than funerals.' },
+  { id: 'swift', look: 'Swift', name: 'Shade Runner Yoru', x: -4, z: -78, wander: 14, pace: 6.5, line: 'Blink and you will miss me.' },
+  { id: 'sage', look: 'Sage', name: 'Storm Adept Raiga', x: 12, z: 66, act: 'cast', line: 'Chakra is a river. Do not dam it.' },
 ];

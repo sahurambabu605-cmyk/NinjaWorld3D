@@ -1,5 +1,6 @@
 // Dialogue, shop, inventory, quest log, map and pause panels. The game pauses while one is open.
 import { enterLandscape, isTouch } from '../core/orientation.js';
+import { WARDROBE, DEFAULT_LOOK, playerSpec } from '../character/catalog.js';
 import { QUESTS, ITEMS, SHOP, ABILITIES } from '../game/data.js';
 
 const $ = (id) => document.getElementById(id);
@@ -15,6 +16,11 @@ export class Menus {
 
   show(kind, title, build) {
     this.kind = kind;
+    if (!this.keep) this.actor = null;
+    this.keep = false;
+    // Dialogue and the wardrobe sit to one side so the character stays in view.
+    $('panel').classList.toggle('docked', kind === 'talk' || kind === 'wardrobe');
+    $('bars3d').classList.toggle('hidden', kind === 'talk' || kind === 'wardrobe');
     this.game.input.reset();
     const body = $('panelBody');
     body.textContent = '';
@@ -24,7 +30,9 @@ export class Menus {
   }
   close() {
     this.kind = null;
+    this.actor = null;
     $('panel').classList.add('hidden');
+    $('bars3d').classList.remove('hidden');
     this.game.input.reset();
   }
 
@@ -49,6 +57,8 @@ export class Menus {
 
   talk(npc) {
     const g = this.game, p = g.progress, def = npc.def;
+    this.actor = npc;
+    this.keep = true;
     this.show('talk', def.name, () => {
       if (def.heal) {
         g.player.hp = p.maxHp;
@@ -72,6 +82,23 @@ export class Menus {
     });
   }
 
+  wardrobe() {
+    const g = this.game;
+    const look = (g.settings.appearance ||= { ...DEFAULT_LOOK });
+    this.show('wardrobe', 'Wardrobe', () => {
+      for (const [key, def] of Object.entries(WARDROBE)) {
+        const i = (look[key] ?? 0) % def.options.length;
+        this.row(def.label, def.options[i][0] + ' ›', () => {
+          look[key] = (i + 1) % def.options.length;
+          g.models.restyle(g.player.rig, playerSpec(look));
+          g.save();
+          this.wardrobe();
+        });
+      }
+      this.button('Done', () => this.close());
+    });
+  }
+
   shop() {
     const p = this.game.progress;
     this.show('shop', `Shop — 🪙 ${p.coins}`, () => {
@@ -86,6 +113,7 @@ export class Menus {
   bag() {
     const p = this.game.progress, pl = this.game.player;
     this.show('bag', 'Inventory', () => {
+      this.button('Change outfit', () => this.wardrobe());
       this.el('p', `Level ${p.level} · Attack ${p.damage} · Armor ${Math.round(p.defence * 100)}% · 🪙 ${p.coins}`);
       for (const [id, n] of Object.entries(p.items)) {
         if (!n) continue;
@@ -100,7 +128,7 @@ export class Menus {
     const p = this.game.progress;
     this.show('log', 'Quest Log', () => {
       const ids = Object.keys(p.quests);
-      if (!ids.length) this.el('p', 'No quests yet. Talk to Elder Hoshi in the north of the village.');
+      if (!ids.length) this.el('p', 'No quests yet. Visit the Kage in the great hall, north of the village square.');
       for (const id of ids) {
         const q = p.quests[id], d = QUESTS[id];
         this.row(`${q.state === 'done' ? '✅' : q.state === 'ready' ? '❓' : '▫️'} ${d.title} — ${q.state === 'done' ? 'done' : q.state === 'ready' ? 'return to giver' : q.count + '/' + d.need}`);
@@ -132,6 +160,7 @@ export class Menus {
       toggle('Music', 'music', { true: 'On', false: 'Off' });
       toggle('Sound effects', 'sfx', { true: 'On', false: 'Off' });
       toggle('Graphics quality', 'quality', { auto: 'Auto', low: 'Low', high: 'High' });
+      this.row('Your character', 'Wardrobe', () => this.wardrobe());
       this.row('Progress also saves automatically', 'Save now', () => { g.toast(g.save() ? 'Game saved' : 'Could not save: storage is blocked'); this.close(); });
       this.row('Stuck somewhere?', 'Return to village', () => { g.player.spawn(); this.close(); });
       this.row('Full screen', 'Toggle', () => {

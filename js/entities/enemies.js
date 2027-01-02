@@ -1,23 +1,28 @@
 // Enemy ninjas, training dummies and their combat AI.
-import { CAMPS, CAVES, TRAINING } from '../world/layout.js';
+import { CAMPS, CAVES, TRAINING, LANDMARKS } from '../world/layout.js';
 import { angleTo, angleDiff, turnTo, dist2d, rng } from '../core/utils.js';
 import { animate } from './models.js';
+import { ENEMY_LOOKS } from '../character/catalog.js';
 
+// style: how the attack is animated. elite: never flinches. guard: chance to block a frontal hit.
 export const TYPES = {
-  dummy:  { name: 'Training Dummy', hp: 45,  dmg: 0,  speed: 0,   range: 0,   sight: 0,  xp: 5,   coins: 0 },
-  grunt:  { name: 'Rogue Ninja',    hp: 60,  dmg: 9,  speed: 5.2, range: 2.1, sight: 20, xp: 22,  coins: 10, suit: 0x3b3152, hair: 0x22202a },
-  archer: { name: 'Kunai Thrower',  hp: 45,  dmg: 8,  speed: 4.6, range: 15,  sight: 26, xp: 26,  coins: 12, suit: 0x2f5d4a, hair: 0x7a3022, ranged: true },
-  brute:  { name: 'Iron Brute',     hp: 160, dmg: 18, speed: 3.8, range: 2.6, sight: 20, xp: 55,  coins: 28, suit: 0x6e2b2b, hair: 0x111111, scale: 1.35 },
-  boss:   { name: 'Shadow Lord Kurogane', hp: 900, dmg: 24, speed: 5.6, range: 3.2, sight: 30, xp: 400, coins: 300, suit: 0x1d1330, hair: 0xe8e8ff, scale: 1.65 },
+  dummy:   { name: 'Training Dummy', hp: 45,  dmg: 0,  speed: 0,   range: 0,   sight: 0,  xp: 5,   coins: 0 },
+  grunt:   { name: 'Rogue Ninja',    hp: 60,  dmg: 9,  speed: 5.2, range: 2.1, sight: 20, xp: 22,  coins: 10, style: 'punch', guard: 0.14 },
+  archer:  { name: 'Kunai Thrower',  hp: 45,  dmg: 8,  speed: 4.6, range: 15,  sight: 26, xp: 26,  coins: 12, style: 'throw', ranged: true },
+  brute:   { name: 'Iron Brute',     hp: 160, dmg: 18, speed: 3.8, range: 2.6, sight: 20, xp: 55,  coins: 28, style: 'smash', guard: 0.2, noflinch: true, windup: 0.75 },
+  stalker: { name: 'Night Stalker',  hp: 48,  dmg: 7,  speed: 7.4, range: 2.0, sight: 24, xp: 30,  coins: 16, style: 'kick', windup: 0.34, rest: 0.4 },
+  ronin:   { name: 'Fallen Swordsman', hp: 105, dmg: 14, speed: 4.6, range: 2.7, sight: 22, xp: 42, coins: 22, style: 'sword', guard: 0.38 },
+  boss:    { name: 'Shadow Lord Kurogane', hp: 900, dmg: 24, speed: 5.6, range: 3.2, sight: 30, xp: 400, coins: 300, style: 'sword', guard: 0.3, noflinch: true, slam: 9, rest: 0.35, cool: 0.4, elite: true },
+  legend:  { name: 'The Pale Oni, legend of the great tree', hp: 1400, dmg: 30, speed: 6.4, range: 3.4, sight: 22, xp: 700, coins: 500, style: 'smash', guard: 0.25, noflinch: true, slam: 7, rest: 0.3, cool: 0.35, elite: true },
 };
 
 const GROUPS = [
-  ['forest', CAMPS.forest, ['grunt', 'grunt', 'grunt', 'archer', 'grunt', 'brute']],
-  ['river', CAMPS.river, ['grunt', 'archer', 'grunt', 'archer', 'grunt', 'brute']],
-  ['mountain', CAMPS.mountain, ['grunt', 'brute', 'archer', 'grunt', 'archer', 'brute', 'grunt']],
-  ['fortress', CAMPS.fortress, ['grunt', 'archer', 'brute', 'grunt', 'archer']],
+  ['forest', CAMPS.forest, ['grunt', 'grunt', 'stalker', 'archer', 'grunt', 'brute']],
+  ['river', CAMPS.river, ['grunt', 'archer', 'ronin', 'archer', 'stalker', 'brute']],
+  ['mountain', CAMPS.mountain, ['ronin', 'brute', 'archer', 'stalker', 'archer', 'brute', 'grunt']],
+  ['fortress', CAMPS.fortress, ['ronin', 'archer', 'brute', 'stalker', 'archer']],
   ['cave', CAVES[0], ['grunt', 'grunt']],
-  ['cave2', CAVES[1], ['brute', 'archer']],
+  ['cave2', CAVES[1], ['ronin', 'archer']],
 ];
 
 class Enemy {
@@ -29,11 +34,11 @@ class Enemy {
     this.home = { x, z };
     this.maxHp = Math.round(this.def.hp * (1 + level * 0.14));
     this.power = 1 + level * 0.12;
-    this.rig = type === 'dummy' ? game.models.dummy()
-      : game.models.ninja({ suit: this.def.suit, hair: this.def.hair, band: type === 'boss' ? 0xb0102c : 0x55606e, mask: true, scale: this.def.scale || 1 });
+    const looks = ENEMY_LOOKS[type];
+    this.rig = type === 'dummy' ? game.models.dummy() : game.models.character(looks[Math.abs(Math.round(x * 7 + z * 3)) % looks.length]);
     game.scene.add(this.rig.root);
     this.pos = this.rig.root.position;
-    this.radius = 0.45 * (this.def.scale || 1);
+    this.radius = 0.45 * this.rig.scale;
     this.reset();
   }
 
@@ -42,7 +47,8 @@ class Enemy {
     this.pos.set(this.home.x, this.game.physics.ground(this.home.x, this.home.z, 100), this.home.z);
     this.state = 'idle'; this.t = 1; this.vy = 0; this.grounded = true; this.speed = 0; this.yaw = 0;
     this.dead = -1; this.hurtT = 0; this.cool = 1; this.strafe = 1; this.kbx = 0; this.kbz = 0; this.respawn = 0;
-    this.slam = 8;
+    this.slam = 8; this.flashT = 0;
+    if (this.rig.mesh) this.game.models.flash(this.rig, false);
     this.rig.root.visible = true;
   }
 
@@ -52,13 +58,15 @@ class Enemy {
     if (!this.alive) return false;
     const g = this.game, def = this.def;
     const front = from && Math.abs(angleDiff(this.yaw, angleTo(this.pos.x, this.pos.z, from.x, from.z))) < 1.2;
-    const guards = this.type === 'boss' ? 0.3 : this.type === 'brute' ? 0.2 : this.type === 'grunt' ? 0.14 : 0;
+    const guards = def.guard || 0;
     if (!unblockable && front && (this.state === 'chase' || this.state === 'strafe') && Math.random() < guards) {
       this.state = 'guard'; this.t = 0.5; amount *= 0.2; g.sound.play('block');
     } else {
       g.sound.play('hit');
       this.hurtT = 0.22;
-      if (this.type !== 'boss' && this.type !== 'brute' && this.type !== 'dummy') { this.state = 'hurt'; this.t = 0.3; }
+      // A white flash shows the hit even on enemies that do not flinch.
+      if (this.rig.mesh) { this.flashT = 0.09; g.models.flash(this.rig, true); }
+      if (!def.noflinch && this.type !== 'dummy') { this.state = 'hurt'; this.t = 0.3; }
       else if (this.state === 'idle' || this.state === 'return') this.state = 'chase';
     }
     this.hp -= amount;
@@ -81,12 +89,14 @@ class Enemy {
     if (this.def.coins) g.effects.drop(this.pos, 'coin', this.def.coins);
     if (this.type !== 'dummy' && Math.random() < 0.28) g.effects.drop(this.pos, Math.random() < 0.6 ? 'potion' : 'shuriken', 1);
     g.progress.onKill(this.type === 'boss' ? 'boss' : this.type === 'dummy' ? 'dummy' : this.group);
-    if (this.type === 'boss') { g.toast('The Shadow Lord has fallen! Return to Elder Hoshi.'); g.save(); }
+    if (this.type === 'legend') { g.progress.legendDead = true; this.respawn = 1e9; g.toast('You defeated the Pale Oni. A legend ends.'); g.save(); }
+    if (this.type === 'boss') { g.toast('The Shadow Lord has fallen! Return to the Kage.'); g.save(); }
   }
 
   update(dt, target, tokens) {
     const g = this.game, def = this.def;
     this.hurtT = Math.max(0, this.hurtT - dt);
+    if (this.flashT > 0 && (this.flashT -= dt) <= 0) g.models.flash(this.rig, false);
     if (!this.alive) {
       this.dead += dt;
       if (this.dead > 2.5) this.rig.root.visible = false;
@@ -129,10 +139,10 @@ class Enemy {
             if (this.cool <= 0) { this.state = 'windup'; this.t = 0.55; }
           }
         } else if (d > def.range) { move = def.speed; dir = toFoe; }
-        else if (this.cool <= 0 && tokens.n > 0) { tokens.n--; this.state = 'windup'; this.t = this.type === 'brute' ? 0.75 : 0.5; }
+        else if (this.cool <= 0 && tokens.n > 0) { tokens.n--; this.state = 'windup'; this.t = def.windup || 0.5; }
         else { move = def.speed * 0.35; dir = toFoe + (Math.PI / 2) * this.strafe; }
         if (Math.random() < dt * 0.5) this.strafe *= -1;
-        if (this.type === 'boss' && this.slam <= 0 && d < 7) { this.state = 'slam'; this.t = 0.95; this.slam = 9; g.effects.ring(this.pos, 7, 0xff3050, 0.95); }
+        if (def.slam && this.slam <= 0 && d < 7) { this.state = 'slam'; this.t = 0.95; this.slam = def.slam; g.effects.ring(this.pos, 7, 0xff3050, 0.95); }
         break;
       }
       case 'windup':
@@ -148,7 +158,7 @@ class Enemy {
             if (foe.damage(def.dmg * this.power, this.pos) === 'parried') { this.state = 'stunned'; this.t = 1.6; break; }
           }
         }
-        if (this.t <= 0) { this.state = 'recover'; this.t = this.type === 'boss' ? 0.35 : 0.6; }
+        if (this.t <= 0) { this.state = 'recover'; this.t = def.rest || 0.6; }
         break;
       case 'slam':
         if (this.t <= 0) {
@@ -159,7 +169,7 @@ class Enemy {
         break;
       case 'recover': case 'guard': case 'hurt': case 'stunned':
         if (this.state === 'guard') face = toFoe;
-        if (this.t <= 0) { this.cool = (this.type === 'boss' ? 0.4 : 0.9) + Math.random(); this.state = 'chase'; }
+        if (this.t <= 0) { this.cool = (def.cool || 0.9) + Math.random() * (def.rest || 1); this.state = 'chase'; }
         break;
       case 'return':
         move = def.speed; dir = face = angleTo(this.pos.x, this.pos.z, this.home.x, this.home.z);
@@ -184,7 +194,8 @@ class Enemy {
   pose() {
     return {
       speed: this.speed || 0, grounded: this.grounded !== false, block: this.state === 'guard', dead: this.dead,
-      attack: this.state === 'attack' ? 1 - this.t / 0.32 : -1, combo: 0, roll: -1, cast: false,
+      attack: this.state === 'attack' ? 1 - this.t / 0.32 : -1, style: this.def.style, variant: 0, roll: -1, cast: false,
+      armed: this.state !== 'idle' && this.state !== 'return',
       hurt: this.hurtT > 0 || this.state === 'stunned', windup: this.state === 'windup' || this.state === 'slam',
     };
   }
@@ -204,13 +215,19 @@ export class Enemies {
     }
     this.boss = new Enemy(game, 'boss', 'fortress', CAMPS.fortress.x, CAMPS.fortress.z - 9, 1);
     this.list.push(this.boss);
-    if (game.progress.bossDead) { this.boss.dead = 10; this.boss.hp = 0; this.boss.respawn = 1e9; this.boss.rig.root.visible = false; }
+    // An optional legendary fight, for those who go looking.
+    this.legend = new Enemy(game, 'legend', 'legend', LANDMARKS.greatTree.x - 12, LANDMARKS.greatTree.z + 12, 2);
+    this.list.push(this.legend);
+    const gone = (e) => { e.dead = 10; e.hp = 0; e.respawn = 1e9; e.rig.root.visible = false; };
+    if (game.progress.bossDead) gone(this.boss);
+    if (game.progress.legendDead) gone(this.legend);
   }
 
   update(dt, player) {
     const tokens = { n: 2 };
     for (const e of this.list) if (e.state === 'windup' || e.state === 'attack') tokens.n--;
     let engaged = false;
+    for (const e of this.list) if (e.rig.mesh && e.rig.root.visible) e.game.models.lod(e.rig, dist2d(e.pos.x, e.pos.z, player.pos.x, player.pos.z));
     for (const e of this.list) {
       const d = dist2d(e.pos.x, e.pos.z, player.pos.x, player.pos.z);
       if (d > 95 && e.alive) { e.rig.root.visible = false; continue; }
@@ -246,5 +263,5 @@ export class Enemies {
       .slice(0, count);
   }
 
-  reviveGroup(group) { for (const e of this.list) if (e.group === group && !e.alive && e.type !== 'boss') e.respawn = 0; }
+  reviveGroup(group) { for (const e of this.list) if (e.group === group && !e.alive && !e.def.elite) e.respawn = 0; }
 }
